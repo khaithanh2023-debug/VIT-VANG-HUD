@@ -746,6 +746,7 @@ local function LoadMainHub(remainingSeconds)
     CreateFeatureBtn(TabFrames[2], "Ghim Các Bộ Phận", "https://pastefy.app/SYDf1rVc/raw")
     CreateFeatureBtn(TabFrames[2], "Né Người Chơi", "https://pastefy.app/84QxSGXV/raw")
     CreateFeatureBtn(TabFrames[2], "Stop Script", "https://pastefy.app/1wTX82yo/raw")
+    CreateFeatureBtn(TabFrames[2], "🎭", "https://pastefy.app/8NVyoaSm/raw")
 
     -- TAB 3: BAY VÀ CHẠY
     CreateSection(TabFrames[3], "Công Cụ Bay Lượn")
@@ -822,6 +823,7 @@ local function LoadMainHub(remainingSeconds)
     CreateFeatureBtn(TabFrames[6], "Hiệu Ứng Khi Di Chuyển", "https://pastefy.app/9Sm1vJ1u/raw")
     CreateFeatureBtn(TabFrames[6], "Hiệu Ứng Lửa", "https://pastefy.app/mDYXMXVV/raw")
     CreateFeatureBtn(TabFrames[6], "Biến Hình Admin Noli", "https://rawscripts.net/raw/Universal-Script-Universal-Admin-Noli-66548")
+    CreateFeatureBtn(TabFrames[6], "Giảm lag", "https://pastefy.app/tk3df5qT/raw")
 
     -- TAB 7: HỆ THỐNG
     CreateSection(TabFrames[7], "Tính Năng & Sự Kiện")
