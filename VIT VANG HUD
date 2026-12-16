@@ -12,18 +12,152 @@ local LocalPlayer = Players.LocalPlayer
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local RbxAnalyticsService = game:GetService("RbxAnalyticsService")
 
--- CẤU HÌNH KEY SYSTEM
-local CORRECT_KEY = "VitVangHub2026"
-local GET_KEY_LINK = "https://pastefy.app/nmDP9uaE/raw"
-local KEY_FILE_NAME = "VitVangHub_Key.txt"
+-- =======================================================
+-- CẤU HÌNH KEY SYSTEM (10 KEY 24H + 1 KEY VĨNH VIỄN - 1 MÁY 1 KEY)
+-- =======================================================
+local GET_KEY_LINK = "https://share.gemini.google/3nfRNYEN49KB"
+local KEY_DATA_FILE = "VitVangHub_KeySession.json"
+local KEY_DURATION_SECONDS = 24 * 60 * 60 -- 24 giờ
+
+-- Danh sách 10 mẫu key hạn 24h đang hoạt động
+local ACTIVE_KEYS = {
+    ["THEANH-9K4M-2X7P-8Q1L"] = true,
+    ["THEANH-5R8N-3V6B-4W9Z"] = true,
+    ["THEANH-7H2D-6J9F-1C3T"] = true,
+    ["THEANH-4P5S-8L2G-9M7Y"] = true,
+    ["THEANH-3W9Q-1N4K-6X8R"] = true,
+    ["THEANH-8B6T-7V3M-2P5H"] = true,
+    ["THEANH-2F7C-4D9W-5J6N"] = true,
+    ["THEANH-6L3X-9H5R-8K2B"] = true,
+    ["THEANH-1M8G-5Y4P-7T9D"] = true,
+    ["THEANH-9Z2V-3Q6L-4N8F"] = true,
+}
+
+-- Danh sách key vĩnh viễn
+local PERMANENT_KEYS = {
+    ["BA KHI QUA"] = true,
+}
 
 -- BIẾN ĐẾM SỐ LẦN NHẬP SAI
 local wrongAttempts = 0
 local MAX_ATTEMPTS = 5
 
+local function NormalizeKey(str)
+    if type(str) ~= "string" then return "" end
+    return string.upper(str:match("^%s*(.-)%s*$") or "")
+end
+
+local function IsPermanentKey(keyVal)
+    return PERMANENT_KEYS[keyVal] == true
+end
+
+local function IsValidKey(keyVal)
+    return ACTIVE_KEYS[keyVal] == true or PERMANENT_KEYS[keyVal] == true
+end
+
+local function GetDeviceFingerprint()
+    local clientId = ""
+    pcall(function()
+        clientId = tostring(RbxAnalyticsService:GetClientId())
+    end)
+    if clientId == "" or clientId == "nil" then
+        clientId = "FALLBACK_CLIENT"
+    end
+    return clientId .. "_" .. tostring(LocalPlayer.UserId)
+end
+
+local function DeleteKeySession()
+    if delfile and isfile and isfile(KEY_DATA_FILE) then
+        pcall(delfile, KEY_DATA_FILE)
+    end
+end
+
+local function LoadKeySession()
+    if not (isfile and readfile and isfile(KEY_DATA_FILE)) then
+        return nil
+    end
+
+    local ok, raw = pcall(readfile, KEY_DATA_FILE)
+    if not ok or type(raw) ~= "string" or raw == "" then
+        return nil
+    end
+
+    local decodedOk, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+
+    if not decodedOk or type(data) ~= "table" then
+        return nil
+    end
+
+    return data
+end
+
+local function SaveKeySession(keyValue, activatedAt, isPermanent)
+    if not writefile then return end
+    local payload = {
+        key = keyValue,
+        activatedAt = activatedAt,
+        isPermanent = isPermanent == true,
+        deviceId = GetDeviceFingerprint()
+    }
+    pcall(function()
+        writefile(KEY_DATA_FILE, HttpService:JSONEncode(payload))
+    end)
+end
+
+local function FormatRemainingTime(secondsLeft)
+    if secondsLeft == nil then
+        return "VĨNH VIỄN"
+    end
+    if secondsLeft < 0 then secondsLeft = 0 end
+    local hours = math.floor(secondsLeft / 3600)
+    local mins = math.floor((secondsLeft % 3600) / 60)
+    local secs = math.floor(secondsLeft % 60)
+    return string.format("%02d:%02d:%02d", hours, mins, secs)
+end
+
+-- Trả về: isValid (bool), reasonOrRemaining (string/number/nil), sessionData
+local function ValidateSavedSession()
+    local session = LoadKeySession()
+    if not session then
+        return false, "NO_SESSION", nil
+    end
+
+    local keyVal = NormalizeKey(session.key)
+    local activatedAt = tonumber(session.activatedAt)
+    local currentDevice = GetDeviceFingerprint()
+    local now = os.time()
+
+    -- Kiểm tra đúng máy đã kích hoạt (1 máy chỉ dùng 1 key)
+    if session.deviceId ~= currentDevice then
+        return false, "WRONG_DEVICE", session
+    end
+
+    -- Kiểm tra key còn nằm trong danh sách hợp lệ hay đã bị vô hiệu hóa
+    if not IsValidKey(keyVal) then
+        return false, "REVOKED", session
+    end
+
+    -- Nếu là key vĩnh viễn thì không kiểm tra hạn 24h
+    if session.isPermanent == true or IsPermanentKey(keyVal) then
+        return true, nil, session
+    end
+
+    -- Kiểm tra thời hạn 24 giờ cho key thường
+    if not activatedAt or (now - activatedAt) >= KEY_DURATION_SECONDS then
+        return false, "EXPIRED_24H", session
+    end
+
+    local remaining = KEY_DURATION_SECONDS - (now - activatedAt)
+    return true, remaining, session
+end
+
 -- KHỞI TẠO HUB CHÍNH KHI XÁC THỰC THÀNH CÔNG
-local function LoadMainHub()
+local function LoadMainHub(remainingSeconds)
     if game:GetService("CoreGui"):FindFirstChild("VitVangKeyGui") then
         game:GetService("CoreGui").VitVangKeyGui:Destroy()
     end
@@ -100,28 +234,145 @@ local function LoadMainHub()
         end)
     end)
 
+    -- HÀM KÉO THẢ MƯỢT MÀ HỖ TRỢ CẢ CHUỘT VÀ CẢM ỨNG MOBILE
+    local function MakeSmoothDraggable(guiObject)
+        local dragging = false
+        local dragInput = nil
+        local dragStart = nil
+        local startPos = nil
+
+        guiObject.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                startPos = guiObject.Position
+                dragInput = input
+
+                input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then
+                        dragging = false
+                    end
+                end)
+            end
+        end)
+
+        guiObject.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                dragInput = input
+            end
+        end)
+
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and input == dragInput then
+                local delta = input.Position - dragStart
+                local targetPos = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+                TweenService:Create(guiObject, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = targetPos}):Play()
+            end
+        end)
+    end
+
     -- GUI ROOT
     local VitVangGui = Instance.new("ScreenGui")
     VitVangGui.Name = "VitVangHubGui"
     VitVangGui.Parent = game:GetService("CoreGui")
     VitVangGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-    -- LOGO NÚT BẤM DI CHUYỂN
+    -- BẢNG MÀU NEON DÙNG CHUNG CHO NÚT MỞ MENU, POP-UP THU NHỎ VÀ KHUNG MENU
+    local ColorList = {
+        Color3.fromRGB(255, 204, 0), Color3.fromRGB(255, 100, 0), Color3.fromRGB(255, 0, 128),
+        Color3.fromRGB(0, 230, 255), Color3.fromRGB(0, 255, 128)
+    }
+
+    -- NÚT BẤM MỞ/ẨN MENU (AVATAR BÊN TRÁI + CHỮ "ViT VANG" BÊN PHẢI)
     local LogoBtn = Instance.new("TextButton")
     LogoBtn.Name = "LogoButton"
     LogoBtn.Parent = VitVangGui
     LogoBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
     LogoBtn.Position = UDim2.new(0.05, 0, 0.2, 0)
-    LogoBtn.Size = UDim2.new(0, 52, 0, 52)
-    LogoBtn.Text = "🐥"
-    LogoBtn.TextSize = 28
+    LogoBtn.Size = UDim2.new(0, 132, 0, 44)
+    LogoBtn.Text = ""
+    LogoBtn.AutoButtonColor = false
     LogoBtn.Active = true
-    LogoBtn.Draggable = true
+    MakeSmoothDraggable(LogoBtn)
 
-    Instance.new("UICorner", LogoBtn).CornerRadius = UDim.new(0, 16)
+    Instance.new("UICorner", LogoBtn).CornerRadius = UDim.new(0, 12)
     local LogoStroke = Instance.new("UIStroke", LogoBtn)
-    LogoStroke.Color = Color3.fromRGB(255, 204, 0)
+    LogoStroke.Color = ColorList[1]
     LogoStroke.Thickness = 2
+    LogoStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+    local LogoAvatar = Instance.new("ImageLabel")
+    LogoAvatar.Name = "AvatarIcon"
+    LogoAvatar.Parent = LogoBtn
+    LogoAvatar.Size = UDim2.new(0, 30, 0, 30)
+    LogoAvatar.Position = UDim2.new(0, 7, 0.5, -15)
+    LogoAvatar.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    LogoAvatar.BorderSizePixel = 0
+    Instance.new("UICorner", LogoAvatar).CornerRadius = UDim.new(1, 0)
+
+    pcall(function()
+        LogoAvatar.Image = Players:GetUserThumbnailAsync(
+            LocalPlayer.UserId,
+            Enum.ThumbnailType.HeadShot,
+            Enum.ThumbnailSize.Size100x100
+        )
+    end)
+
+    local LogoLabel = Instance.new("TextLabel")
+    LogoLabel.Name = "BrandText"
+    LogoLabel.Parent = LogoBtn
+    LogoLabel.Size = UDim2.new(1, -44, 1, 0)
+    LogoLabel.Position = UDim2.new(0, 41, 0, 0)
+    LogoLabel.BackgroundTransparency = 1
+    LogoLabel.Text = "ViT VANG"
+    LogoLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    LogoLabel.Font = Enum.Font.GothamBold
+    LogoLabel.TextSize = 13
+    LogoLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+    -- POP-UP THU NHỎ KÉO THẢ MƯỢT MÀ
+    local MiniPopup = Instance.new("Frame")
+    MiniPopup.Name = "MiniPopup"
+    MiniPopup.Parent = VitVangGui
+    MiniPopup.BackgroundColor3 = Color3.fromRGB(18, 18, 26)
+    MiniPopup.Position = UDim2.new(0.5, -110, 0.12, 0)
+    MiniPopup.Size = UDim2.new(0, 220, 0, 38)
+    MiniPopup.Visible = false
+    MiniPopup.Active = true
+    MakeSmoothDraggable(MiniPopup)
+    Instance.new("UICorner", MiniPopup).CornerRadius = UDim.new(0, 10)
+
+    local MiniStroke = Instance.new("UIStroke", MiniPopup)
+    MiniStroke.Thickness = 2
+    MiniStroke.Color = ColorList[1]
+    MiniStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+    local MiniTitle = Instance.new("TextLabel")
+    MiniTitle.Parent = MiniPopup
+    MiniTitle.Size = UDim2.new(1, -42, 1, 0)
+    MiniTitle.Position = UDim2.new(0, 10, 0, 0)
+    MiniTitle.BackgroundTransparency = 1
+    MiniTitle.Text = "🐥 VỊT VÀNG HUB"
+    MiniTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    MiniTitle.Font = Enum.Font.GothamBold
+    MiniTitle.TextSize = 12
+    MiniTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+    local RestorePopupBtn = Instance.new("TextButton")
+    RestorePopupBtn.Parent = MiniPopup
+    RestorePopupBtn.Size = UDim2.new(0, 26, 0, 26)
+    RestorePopupBtn.Position = UDim2.new(1, -32, 0.5, -13)
+    RestorePopupBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 45)
+    RestorePopupBtn.Text = "⤢"
+    RestorePopupBtn.TextColor3 = Color3.fromRGB(255, 204, 0)
+    RestorePopupBtn.Font = Enum.Font.GothamBold
+    RestorePopupBtn.TextSize = 13
+    Instance.new("UICorner", RestorePopupBtn).CornerRadius = UDim.new(0, 7)
 
     -- KHUNG MENU CHÍNH
     local MainFrame = Instance.new("Frame")
@@ -132,7 +383,7 @@ local function LoadMainHub()
     MainFrame.Size = UDim2.new(0, 600, 0, 400)
     MainFrame.ClipsDescendants = true
     MainFrame.Active = true
-    MainFrame.Draggable = true
+    MakeSmoothDraggable(MainFrame)
 
     Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 14)
 
@@ -141,22 +392,23 @@ local function LoadMainHub()
         MainFrame.Position = UDim2.new(0.5, -size.X.Offset / 2, 0.5, -size.Y.Offset / 2)
     end
 
-    -- VIỀN NEON ĐỔI MÀU MƯỢT MÀ
+    -- VIỀN NEON ĐỔI MÀU MƯỢT MÀ THEO ĐÚNG THỨ TỰ CHO NÚT BẤM, POP-UP VÀ MENU
     local MainStroke = Instance.new("UIStroke", MainFrame)
     MainStroke.Thickness = 2
+    MainStroke.Color = ColorList[1]
     MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
-    local ColorList = {
-        Color3.fromRGB(255, 204, 0), Color3.fromRGB(255, 100, 0), Color3.fromRGB(255, 0, 128),
-        Color3.fromRGB(0, 230, 255), Color3.fromRGB(0, 255, 128)
-    }
-
     task.spawn(function()
-        while true do
+        while VitVangGui.Parent do
             for _, color in ipairs(ColorList) do
-                local tween = TweenService:Create(MainStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
-                tween:Play()
-                tween.Completed:Wait()
+                if not VitVangGui.Parent then break end
+                local tweenMenu = TweenService:Create(MainStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                local tweenBtn = TweenService:Create(LogoStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                local tweenMini = TweenService:Create(MiniStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                tweenMenu:Play()
+                tweenBtn:Play()
+                tweenMini:Play()
+                tweenMenu.Completed:Wait()
             end
         end
     end)
@@ -245,13 +497,30 @@ local function LoadMainHub()
     local maximizedSize = UDim2.new(0, 750, 0, 480)
     local isMaximized = false
 
+    local function ShowFullMenu()
+        MiniPopup.Visible = false
+        MainFrame.Visible = true
+        ResetMenuPosition()
+    end
+
+    local function CollapseToPopup()
+        MainFrame.Visible = false
+        MiniPopup.Position = UDim2.new(0, MainFrame.AbsolutePosition.X, 0, MainFrame.AbsolutePosition.Y)
+        MiniPopup.Visible = true
+    end
+
     ResetPosBtn.MouseButton1Click:Connect(ResetMenuPosition)
-    MinBtn.MouseButton1Click:Connect(function() MainFrame.Visible = false end)
+    MinBtn.MouseButton1Click:Connect(CollapseToPopup)
+    RestorePopupBtn.MouseButton1Click:Connect(ShowFullMenu)
     CloseBtn.MouseButton1Click:Connect(function() VitVangGui:Destroy() end)
 
     LogoBtn.MouseButton1Click:Connect(function()
-        MainFrame.Visible = not MainFrame.Visible
-        if MainFrame.Visible then ResetMenuPosition() end
+        if MainFrame.Visible or MiniPopup.Visible then
+            MainFrame.Visible = false
+            MiniPopup.Visible = false
+        else
+            ShowFullMenu()
+        end
     end)
 
     MaxBtn.MouseButton1Click:Connect(function()
@@ -440,6 +709,7 @@ local function LoadMainHub()
 
     -- TAB 1: TRANG CHỦ
     CreateSection(TabFrames[1], "Chúc mọi người chơi game vui vẻ và cảm ơn đã dùng script!")
+    CreateSection(TabFrames[1], "Thời gian Key còn lại: " .. FormatRemainingTime(remainingSeconds))
 
     -- TAB 2: CHIẾN ĐẤU
     CreateSection(TabFrames[2], "Tùy Chỉnh Hitbox Đối Thủ")
@@ -569,13 +839,15 @@ local function LoadMainHub()
 end
 
 -- =======================================================
--- HỆ THỐNG KIỂM TRA KEY ĐÃ LƯU VÀ HIỂN THỊ GUI KEY
+-- KIỂM TRA PHIÊN KEY HIỆN TẠI HOẶC MỞ GUI KEY
 -- =======================================================
-if isfile and readfile and isfile(KEY_FILE_NAME) and readfile(KEY_FILE_NAME) == CORRECT_KEY then
-    -- ĐÃ CÓ KEY ĐÚNG TRONG MÁY -> BỎ QUA GUI KEY VÀ MỞ HUB LUÔN
-    LoadMainHub()
+local isSessionValid, statusCodeOrRemaining, existingSession = ValidateSavedSession()
+
+if isSessionValid then
+    LoadMainHub(statusCodeOrRemaining)
 else
-    -- CHƯA CÓ KEY HOẶC KEY SAI -> MỞ GUI NHẬP KEY
+    DeleteKeySession()
+
     local KeyGui = Instance.new("ScreenGui")
     KeyGui.Name = "VitVangKeyGui"
     KeyGui.Parent = game:GetService("CoreGui")
@@ -599,7 +871,7 @@ else
     KeyTitle.Text = "🔑 VỊT VÀNG HUB - KEY SYSTEM"
     KeyTitle.TextColor3 = Color3.fromRGB(255, 204, 0)
     KeyTitle.Font = Enum.Font.GothamBold
-    KeyTitle.TextSize = 14
+    KeyTitle.TextSize = 13
     KeyTitle.Position = UDim2.new(0, 0, 0, 15)
     KeyTitle.Size = UDim2.new(1, 0, 0, 25)
     KeyTitle.BackgroundTransparency = 1
@@ -607,7 +879,7 @@ else
     local KeyInput = Instance.new("TextBox", KeyFrame)
     KeyInput.Size = UDim2.new(0.85, 0, 0, 38)
     KeyInput.Position = UDim2.new(0.075, 0, 0.28, 0)
-    KeyInput.PlaceholderText = "Nhập Key vào đây..."
+    KeyInput.PlaceholderText = "Nhập Key"
     KeyInput.PlaceholderColor3 = Color3.fromRGB(120, 120, 140)
     KeyInput.Text = ""
     KeyInput.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
@@ -618,11 +890,18 @@ else
     local InputStroke = Instance.new("UIStroke", KeyInput)
     InputStroke.Color = Color3.fromRGB(45, 45, 60)
 
+    local initialStatus = "Mỗi máy 1 key - Hạn 24h (hoặc Vĩnh viễn) - Nhập Key"
+    if statusCodeOrRemaining == "EXPIRED_24H" then
+        initialStatus = "⏰ Key cũ đã hết hạn 24h! Vui lòng nhập key mới."
+    elseif statusCodeOrRemaining == "REVOKED" then
+        initialStatus = "🚫 Key cũ đã bị vô hiệu hóa! Vui lòng nhập key mới."
+    end
+
     local StatusLabel = Instance.new("TextLabel", KeyFrame)
-    StatusLabel.Text = "Vui lòng nhập Key để tiếp tục"
+    StatusLabel.Text = initialStatus
     StatusLabel.TextColor3 = Color3.fromRGB(180, 180, 195)
     StatusLabel.Font = Enum.Font.Gotham
-    StatusLabel.TextSize = 11
+    StatusLabel.TextSize = 10
     StatusLabel.Position = UDim2.new(0, 0, 0.48, 0)
     StatusLabel.Size = UDim2.new(1, 0, 0, 20)
     StatusLabel.BackgroundTransparency = 1
@@ -650,7 +929,7 @@ else
     GetKeyBtn.MouseButton1Click:Connect(function()
         if setclipboard then
             setclipboard(GET_KEY_LINK)
-            StatusLabel.Text = "🟢 Đã copy Link lấy Key vào bộ nhớ tạm!"
+            StatusLabel.Text = "🟢 Đã copy link lấy key vào bộ nhớ tạm!"
             StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 127)
         else
             StatusLabel.Text = "❌ Executor không hỗ trợ copy tự động!"
@@ -658,24 +937,41 @@ else
         end
     end)
 
-    -- BẮT SỰ KIỆN XÁC NHẬN KEY
     SubmitBtn.MouseButton1Click:Connect(function()
-        if KeyInput.Text == CORRECT_KEY then
-            -- TỰ ĐỘNG LƯU KEY VÀO BỘ NHỚ MÁY
-            if writefile then
-                writefile(KEY_FILE_NAME, CORRECT_KEY)
-            end
+        local enteredKey = NormalizeKey(KeyInput.Text)
 
-            StatusLabel.Text = "🟢 Key Chính Xác! Đã lưu Key và mở Hub..."
-            StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 127)
-            task.wait(1)
-            LoadMainHub()
+        -- Kiểm tra nếu máy này từng dùng 1 key khác thì không cho đổi sang key khác
+        local latestSession = LoadKeySession()
+        if latestSession and latestSession.deviceId == GetDeviceFingerprint() then
+            local prevKey = NormalizeKey(latestSession.key)
+            if prevKey ~= "" and prevKey ~= enteredKey then
+                StatusLabel.Text = "🚫 Máy này chỉ được dùng 1 key duy nhất!"
+                StatusLabel.TextColor3 = Color3.fromRGB(255, 60, 60)
+                return
+            end
+        end
+
+        if IsValidKey(enteredKey) then
+            local now = os.time()
+            local isPerm = IsPermanentKey(enteredKey)
+            SaveKeySession(enteredKey, now, isPerm)
+            if isPerm then
+                StatusLabel.Text = "🟢 Key VĨNH VIỄN hợp lệ! Đang mở Hub..."
+                StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 127)
+                task.wait(1)
+                LoadMainHub(nil)
+            else
+                StatusLabel.Text = "🟢 Key hợp lệ! Kích hoạt 24h và mở Hub..."
+                StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 127)
+                task.wait(1)
+                LoadMainHub(KEY_DURATION_SECONDS)
+            end
         else
             wrongAttempts = wrongAttempts + 1
             local remainingAttempts = MAX_ATTEMPTS - wrongAttempts
 
             if remainingAttempts > 0 then
-                StatusLabel.Text = string.format("❌ Key Sai! Còn lại %d/%d lần thử.", remainingAttempts, MAX_ATTEMPTS)
+                StatusLabel.Text = string.format("❌ Key sai hoặc bị vô hiệu hóa! Còn %d/%d lần.", remainingAttempts, MAX_ATTEMPTS)
                 StatusLabel.TextColor3 = Color3.fromRGB(255, 60, 60)
             else
                 StatusLabel.Text = "🚫 Nhập sai quá 5 lần! Đang kích khỏi game..."
