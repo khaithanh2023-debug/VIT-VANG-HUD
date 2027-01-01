@@ -22,7 +22,11 @@ local GET_KEY_LINK = "https://share.gemini.google/3nfRNYEN49KB"
 local KEY_DATA_FILE = "VitVangHub_KeySession.json"
 local KEY_DURATION_SECONDS = 24 * 60 * 60 -- 24 giờ
 
--- Danh sách 10 mẫu key hạn 24h đang hoạt động
+-- CẤU HÌNH ẢNH NỀN / BANNER (Đặt file vào thư mục workspace của executor hoặc dùng rbxassetid)
+local HUB_BG_FILE = "VitVangHub/bg.png"
+local HUB_BG_FALLBACK = "rbxassetid://6073628839" -- Đổi sang asset ID ảnh bạn muốn nếu không dùng file local
+local HUB_BANNER_FALLBACK = "rbxassetid://6073628839"
+
 local ACTIVE_KEYS = {
     ["THEANH-9K4M-2X7P-8Q1L"] = true,
     ["THEANH-5R8N-3V6B-4W9Z"] = true,
@@ -36,12 +40,10 @@ local ACTIVE_KEYS = {
     ["THEANH-9Z2V-3Q6L-4N8F"] = true,
 }
 
--- Danh sách key vĩnh viễn
 local PERMANENT_KEYS = {
     ["BA KHI QUA"] = true,
 }
 
--- BIẾN ĐẾM SỐ LẦN NHẬP SAI
 local wrongAttempts = 0
 local MAX_ATTEMPTS = 5
 
@@ -120,7 +122,6 @@ local function FormatRemainingTime(secondsLeft)
     return string.format("%02d:%02d:%02d", hours, mins, secs)
 end
 
--- Trả về: isValid (bool), reasonOrRemaining (string/number/nil), sessionData
 local function ValidateSavedSession()
     local session = LoadKeySession()
     if not session then
@@ -132,22 +133,18 @@ local function ValidateSavedSession()
     local currentDevice = GetDeviceFingerprint()
     local now = os.time()
 
-    -- Kiểm tra đúng máy đã kích hoạt (1 máy chỉ dùng 1 key)
     if session.deviceId ~= currentDevice then
         return false, "WRONG_DEVICE", session
     end
 
-    -- Kiểm tra key còn nằm trong danh sách hợp lệ hay đã bị vô hiệu hóa
     if not IsValidKey(keyVal) then
         return false, "REVOKED", session
     end
 
-    -- Nếu là key vĩnh viễn thì không kiểm tra hạn 24h
     if session.isPermanent == true or IsPermanentKey(keyVal) then
         return true, nil, session
     end
 
-    -- Kiểm tra thời hạn 24 giờ cho key thường
     if not activatedAt or (now - activatedAt) >= KEY_DURATION_SECONDS then
         return false, "EXPIRED_24H", session
     end
@@ -156,13 +153,86 @@ local function ValidateSavedSession()
     return true, remaining, session
 end
 
+-- Helper lấy ảnh từ file local (executor) hoặc fallback rbxassetid
+local function ResolveImageAsset(filePath, fallbackAsset)
+    if getcustomasset and isfile and pcall(isfile, filePath) and isfile(filePath) then
+        local ok, asset = pcall(getcustomasset, filePath)
+        if ok and type(asset) == "string" and asset ~= "" then
+            return asset
+        end
+    end
+    return fallbackAsset
+end
+
+-- Helper tạo hiệu ứng kính mờ + gradient nhẹ
+local function ApplyGlassStyle(frame, bgTransparency, topColor, bottomColor)
+    frame.BackgroundTransparency = bgTransparency or 0.38
+    local grad = Instance.new("UIGradient", frame)
+    grad.Rotation = 90
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, topColor or Color3.fromRGB(28, 30, 42)),
+        ColorSequenceKeypoint.new(1, bottomColor or Color3.fromRGB(10, 11, 18))
+    })
+    grad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.05),
+        NumberSequenceKeypoint.new(1, 0.25)
+    })
+    return grad
+end
+
+-- Helper thêm ảnh nền mờ có gradient phủ tối
+local function AttachBackgroundImage(parentFrame, imageAsset, imageTransparency, cornerRadius)
+    local bgImg = Instance.new("ImageLabel")
+    bgImg.Name = "BackgroundArt"
+    bgImg.Parent = parentFrame
+    bgImg.Size = UDim2.new(1, 0, 1, 0)
+    bgImg.Position = UDim2.new(0, 0, 0, 0)
+    bgImg.BackgroundTransparency = 1
+    bgImg.Image = imageAsset
+    bgImg.ImageTransparency = imageTransparency or 0.72
+    bgImg.ScaleType = Enum.ScaleType.Crop
+    bgImg.ZIndex = 0
+    Instance.new("UICorner", bgImg).CornerRadius = UDim.new(0, cornerRadius or 16)
+
+    local overlay = Instance.new("UIGradient", bgImg)
+    overlay.Rotation = 90
+    overlay.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.15),
+        NumberSequenceKeypoint.new(0.55, 0.55),
+        NumberSequenceKeypoint.new(1, 0.92)
+    })
+
+    return bgImg
+end
+
+-- Helper hiệu ứng mở frame mượt (zoom + fade)
+local function PlayOpenAnim(frame, targetSize, duration)
+    frame.Visible = true
+    local finalSize = targetSize or frame.Size
+    local startSize = UDim2.new(
+        finalSize.X.Scale,
+        math.max(0, finalSize.X.Offset * 0.92),
+        finalSize.Y.Scale,
+        math.max(0, finalSize.Y.Offset * 0.92)
+    )
+    frame.Size = startSize
+
+    local scale = frame:FindFirstChildOfClass("UIScale")
+    if not scale then
+        scale = Instance.new("UIScale", frame)
+    end
+    scale.Scale = 0.94
+
+    TweenService:Create(scale, TweenInfo.new(duration or 0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+    TweenService:Create(frame, TweenInfo.new(duration or 0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = finalSize}):Play()
+end
+
 -- KHỞI TẠO HUB CHÍNH KHI XÁC THỰC THÀNH CÔNG
 local function LoadMainHub(remainingSeconds)
     if game:GetService("CoreGui"):FindFirstChild("VitVangKeyGui") then
         game:GetService("CoreGui").VitVangKeyGui:Destroy()
     end
 
-    -- ENGINE CHẠY NGẦM DÙNG CHO NOCLIP, JUMP, HITBOX
     getgenv().UmlagiSpeedEngine = getgenv().UmlagiSpeedEngine or {
         Noclip = false,
         JumpPower = 50,
@@ -170,7 +240,6 @@ local function LoadMainHub(remainingSeconds)
         InfiniteJump = false
     }
 
-    -- INFINITE JUMP
     UserInputService.JumpRequest:Connect(function()
         if getgenv().UmlagiSpeedEngine.InfiniteJump then
             local Character = LocalPlayer.Character
@@ -183,10 +252,9 @@ local function LoadMainHub(remainingSeconds)
         end
     end)
 
-    -- ENGINE LOGIC
     pcall(function()
         settings().Physics.PhysicsEnvironmentalThrottle = 1
-        game:GetService("Lighting").GlobalShadows = false 
+        game:GetService("Lighting").GlobalShadows = false
         task.spawn(function()
             while task.wait(5) do collectgarbage("collect") end
         end)
@@ -196,7 +264,7 @@ local function LoadMainHub(remainingSeconds)
         pcall(function()
             local Character = LocalPlayer.Character
             if not Character then return end
-            
+
             if getgenv().UmlagiSpeedEngine.Noclip then
                 for _, child in pairs(Character:GetDescendants()) do
                     if child:IsA("BasePart") and child.CanCollide == true then
@@ -208,13 +276,13 @@ local function LoadMainHub(remainingSeconds)
             local Humanoid = Character:FindFirstChildOfClass("Humanoid")
             if Humanoid then
                 if Humanoid.UseJumpPower then
-                    if Humanoid.JumpPower ~= getgenv().UmlagiSpeedEngine.JumpPower then 
-                        Humanoid.JumpPower = getgenv().UmlagiSpeedEngine.JumpPower 
+                    if Humanoid.JumpPower ~= getgenv().UmlagiSpeedEngine.JumpPower then
+                        Humanoid.JumpPower = getgenv().UmlagiSpeedEngine.JumpPower
                     end
                 else
                     local targetHeight = (getgenv().UmlagiSpeedEngine.JumpPower == 50) and 7.2 or (getgenv().UmlagiSpeedEngine.JumpPower * 0.144)
-                    if Humanoid.JumpHeight ~= targetHeight then 
-                        Humanoid.JumpHeight = targetHeight 
+                    if Humanoid.JumpHeight ~= targetHeight then
+                        Humanoid.JumpHeight = targetHeight
                     end
                 end
             end
@@ -225,16 +293,15 @@ local function LoadMainHub(remainingSeconds)
                     if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
                         local hrp = p.Character.HumanoidRootPart
                         hrp.Size = Vector3.new(currentSize, currentSize, currentSize)
-                        hrp.Transparency = 0.7 
-                        hrp.Color = Color3.fromRGB(0, 230, 255) 
-                        hrp.CanCollide = false 
+                        hrp.Transparency = 0.7
+                        hrp.Color = Color3.fromRGB(0, 230, 255)
+                        hrp.CanCollide = false
                     end
                 end
             end
         end)
     end)
 
-    -- HÀM KÉO THẢ MƯỢT MÀ HỖ TRỢ CẢ CHUỘT VÀ CẢM ỨNG MOBILE
     local function MakeSmoothDraggable(guiObject)
         local dragging = false
         local dragInput = nil
@@ -276,44 +343,52 @@ local function LoadMainHub(remainingSeconds)
         end)
     end
 
-    -- GUI ROOT
     local VitVangGui = Instance.new("ScreenGui")
     VitVangGui.Name = "VitVangHubGui"
     VitVangGui.Parent = game:GetService("CoreGui")
     VitVangGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-    -- BẢNG MÀU NEON DÙNG CHUNG CHO NÚT MỞ MENU, POP-UP THU NHỎ VÀ KHUNG MENU
+    local hubBgAsset = ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK)
+
     local ColorList = {
-        Color3.fromRGB(255, 204, 0), Color3.fromRGB(255, 100, 0), Color3.fromRGB(255, 0, 128),
-        Color3.fromRGB(0, 230, 255), Color3.fromRGB(0, 255, 128)
+        Color3.fromRGB(255, 204, 0),
+        Color3.fromRGB(255, 100, 0),
+        Color3.fromRGB(255, 0, 128),
+        Color3.fromRGB(0, 230, 255),
+        Color3.fromRGB(0, 255, 128)
     }
 
-    -- NÚT BẤM MỞ/ẨN MENU (AVATAR BÊN TRÁI + CHỮ "ViT VANG" BÊN PHẢI)
+    -- NÚT BẤM MỞ/ẨN MENU (GLASS + VIỀN NEON)
     local LogoBtn = Instance.new("TextButton")
     LogoBtn.Name = "LogoButton"
     LogoBtn.Parent = VitVangGui
-    LogoBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+    LogoBtn.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
+    LogoBtn.BackgroundTransparency = 0.32
     LogoBtn.Position = UDim2.new(0.05, 0, 0.2, 0)
-    LogoBtn.Size = UDim2.new(0, 132, 0, 44)
+    LogoBtn.Size = UDim2.new(0, 136, 0, 46)
     LogoBtn.Text = ""
     LogoBtn.AutoButtonColor = false
     LogoBtn.Active = true
     MakeSmoothDraggable(LogoBtn)
 
-    Instance.new("UICorner", LogoBtn).CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner", LogoBtn).CornerRadius = UDim.new(0, 13)
     local LogoStroke = Instance.new("UIStroke", LogoBtn)
     LogoStroke.Color = ColorList[1]
-    LogoStroke.Thickness = 2
+    LogoStroke.Thickness = 2.4
+    LogoStroke.Transparency = 0.08
     LogoStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
     local LogoAvatar = Instance.new("ImageLabel")
     LogoAvatar.Name = "AvatarIcon"
     LogoAvatar.Parent = LogoBtn
     LogoAvatar.Size = UDim2.new(0, 30, 0, 30)
-    LogoAvatar.Position = UDim2.new(0, 7, 0.5, -15)
+    LogoAvatar.Position = UDim2.new(0, 8, 0.5, -15)
     LogoAvatar.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
     LogoAvatar.BorderSizePixel = 0
     Instance.new("UICorner", LogoAvatar).CornerRadius = UDim.new(1, 0)
+    local AvatarStroke = Instance.new("UIStroke", LogoAvatar)
+    AvatarStroke.Color = Color3.fromRGB(255, 204, 0)
+    AvatarStroke.Thickness = 1.5
 
     pcall(function()
         LogoAvatar.Image = Players:GetUserThumbnailAsync(
@@ -326,8 +401,8 @@ local function LoadMainHub(remainingSeconds)
     local LogoLabel = Instance.new("TextLabel")
     LogoLabel.Name = "BrandText"
     LogoLabel.Parent = LogoBtn
-    LogoLabel.Size = UDim2.new(1, -44, 1, 0)
-    LogoLabel.Position = UDim2.new(0, 41, 0, 0)
+    LogoLabel.Size = UDim2.new(1, -46, 1, 0)
+    LogoLabel.Position = UDim2.new(0, 44, 0, 0)
     LogoLabel.BackgroundTransparency = 1
     LogoLabel.Text = "ViT VANG"
     LogoLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -335,20 +410,21 @@ local function LoadMainHub(remainingSeconds)
     LogoLabel.TextSize = 13
     LogoLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-    -- POP-UP THU NHỎ KÉO THẢ MƯỢT MÀ
+    -- POP-UP THU NHỎ TRONG SUỐT
     local MiniPopup = Instance.new("Frame")
     MiniPopup.Name = "MiniPopup"
     MiniPopup.Parent = VitVangGui
-    MiniPopup.BackgroundColor3 = Color3.fromRGB(18, 18, 26)
+    MiniPopup.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
     MiniPopup.Position = UDim2.new(0.5, -110, 0.12, 0)
-    MiniPopup.Size = UDim2.new(0, 220, 0, 38)
+    MiniPopup.Size = UDim2.new(0, 224, 0, 40)
     MiniPopup.Visible = false
     MiniPopup.Active = true
     MakeSmoothDraggable(MiniPopup)
-    Instance.new("UICorner", MiniPopup).CornerRadius = UDim.new(0, 10)
+    ApplyGlassStyle(MiniPopup, 0.35)
+    Instance.new("UICorner", MiniPopup).CornerRadius = UDim.new(0, 11)
 
     local MiniStroke = Instance.new("UIStroke", MiniPopup)
-    MiniStroke.Thickness = 2
+    MiniStroke.Thickness = 2.2
     MiniStroke.Color = ColorList[1]
     MiniStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -366,35 +442,41 @@ local function LoadMainHub(remainingSeconds)
     local RestorePopupBtn = Instance.new("TextButton")
     RestorePopupBtn.Parent = MiniPopup
     RestorePopupBtn.Size = UDim2.new(0, 26, 0, 26)
-    RestorePopupBtn.Position = UDim2.new(1, -32, 0.5, -13)
-    RestorePopupBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 45)
+    RestorePopupBtn.Position = UDim2.new(1, -33, 0.5, -13)
+    RestorePopupBtn.BackgroundColor3 = Color3.fromRGB(32, 36, 52)
+    RestorePopupBtn.BackgroundTransparency = 0.25
     RestorePopupBtn.Text = "⤢"
     RestorePopupBtn.TextColor3 = Color3.fromRGB(255, 204, 0)
     RestorePopupBtn.Font = Enum.Font.GothamBold
     RestorePopupBtn.TextSize = 13
     Instance.new("UICorner", RestorePopupBtn).CornerRadius = UDim.new(0, 7)
+    local RestoreStroke = Instance.new("UIStroke", RestorePopupBtn)
+    RestoreStroke.Color = Color3.fromRGB(255, 204, 0)
+    RestoreStroke.Transparency = 0.45
+    RestoreStroke.Thickness = 1
 
-    -- KHUNG MENU CHÍNH
+    -- KHUNG MENU CHÍNH TRONG SUỐT + ẢNH NỀN + VIỀN CHẤT
     local MainFrame = Instance.new("Frame")
     MainFrame.Name = "MainFrame"
     MainFrame.Parent = VitVangGui
-    MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 22)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(14, 16, 26)
     MainFrame.Position = UDim2.new(0.5, -300, 0.5, -200)
     MainFrame.Size = UDim2.new(0, 600, 0, 400)
     MainFrame.ClipsDescendants = true
     MainFrame.Active = true
     MakeSmoothDraggable(MainFrame)
+    ApplyGlassStyle(MainFrame, 0.32, Color3.fromRGB(35, 38, 56), Color3.fromRGB(10, 11, 18))
+    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 16)
 
-    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 14)
+    AttachBackgroundImage(MainFrame, hubBgAsset, 0.72, 16)
 
     local function ResetMenuPosition()
         local size = MainFrame.Size
         MainFrame.Position = UDim2.new(0.5, -size.X.Offset / 2, 0.5, -size.Y.Offset / 2)
     end
 
-    -- VIỀN NEON ĐỔI MÀU MƯỢT MÀ THEO ĐÚNG THỨ TỰ CHO NÚT BẤM, POP-UP VÀ MENU
     local MainStroke = Instance.new("UIStroke", MainFrame)
-    MainStroke.Thickness = 2
+    MainStroke.Thickness = 2.6
     MainStroke.Color = ColorList[1]
     MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -405,35 +487,40 @@ local function LoadMainHub(remainingSeconds)
                 local tweenMenu = TweenService:Create(MainStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
                 local tweenBtn = TweenService:Create(LogoStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
                 local tweenMini = TweenService:Create(MiniStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                local tweenAvatar = TweenService:Create(AvatarStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
                 tweenMenu:Play()
                 tweenBtn:Play()
                 tweenMini:Play()
+                tweenAvatar:Play()
                 tweenMenu.Completed:Wait()
             end
         end
     end)
 
-    -- TOP BAR
+    -- TOP BAR KÍNH MỜ + ĐƯỜNG PHÂN CÁCH VIỀN
     local TopBar = Instance.new("Frame", MainFrame)
     TopBar.Size = UDim2.new(1, 0, 0, 50)
-    TopBar.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+    TopBar.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+    TopBar.BackgroundTransparency = 0.35
     TopBar.BorderSizePixel = 0
+    TopBar.ZIndex = 2
 
-    Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 14)
+    local TopDivider = Instance.new("Frame", TopBar)
+    TopDivider.Size = UDim2.new(1, -20, 0, 1)
+    TopDivider.Position = UDim2.new(0, 10, 1, -1)
+    TopDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    TopDivider.BackgroundTransparency = 0.82
+    TopDivider.BorderSizePixel = 0
 
-    local TopBarFix = Instance.new("Frame", TopBar)
-    TopBarFix.Size = UDim2.new(1, 0, 0, 15)
-    TopBarFix.Position = UDim2.new(0, 0, 1, -15)
-    TopBarFix.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
-    TopBarFix.BorderSizePixel = 0
-
-    -- AVATAR & TIÊU ĐỀ
     local AvatarImg = Instance.new("ImageLabel", TopBar)
     AvatarImg.Size = UDim2.new(0, 34, 0, 34)
     AvatarImg.Position = UDim2.new(0, 10, 0, 8)
     AvatarImg.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
     AvatarImg.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
     Instance.new("UICorner", AvatarImg).CornerRadius = UDim.new(1, 0)
+    local TopAvatarStroke = Instance.new("UIStroke", AvatarImg)
+    TopAvatarStroke.Color = Color3.fromRGB(255, 204, 0)
+    TopAvatarStroke.Thickness = 1.4
 
     local TopTitle = Instance.new("TextLabel", TopBar)
     TopTitle.Text = "VỊT VÀNG <font color=\"#FFCC00\">HUB</font>"
@@ -446,24 +533,24 @@ local function LoadMainHub(remainingSeconds)
     TopTitle.BackgroundTransparency = 1
     TopTitle.TextXAlignment = Enum.TextXAlignment.Left
 
-    -- KHUNG TÌM KIẾM
     local TopSearchBox = Instance.new("TextBox", TopBar)
     TopSearchBox.Size = UDim2.new(0, 180, 0, 30)
     TopSearchBox.Position = UDim2.new(0, 175, 0, 10)
     TopSearchBox.PlaceholderText = "🔍 Tìm nhanh..."
-    TopSearchBox.PlaceholderColor3 = Color3.fromRGB(120, 120, 140)
+    TopSearchBox.PlaceholderColor3 = Color3.fromRGB(165, 170, 190)
     TopSearchBox.Text = ""
-    TopSearchBox.BackgroundColor3 = Color3.fromRGB(15, 15, 22)
+    TopSearchBox.BackgroundColor3 = Color3.fromRGB(14, 16, 26)
+    TopSearchBox.BackgroundTransparency = 0.45
     TopSearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
     TopSearchBox.Font = Enum.Font.Gotham
     TopSearchBox.TextSize = 11
-    Instance.new("UICorner", TopSearchBox).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", TopSearchBox).CornerRadius = UDim.new(0, 9)
 
     local SearchStroke = Instance.new("UIStroke", TopSearchBox)
-    SearchStroke.Color = Color3.fromRGB(45, 45, 60)
-    SearchStroke.Thickness = 1
+    SearchStroke.Color = Color3.fromRGB(255, 204, 0)
+    SearchStroke.Transparency = 0.55
+    SearchStroke.Thickness = 1.2
 
-    -- NÚT ĐIỀU KHIỂN HEADER
     local BtnHolder = Instance.new("Frame", TopBar)
     BtnHolder.Size = UDim2.new(0, 140, 1, 0)
     BtnHolder.Position = UDim2.new(1, -145, 0, 0)
@@ -475,23 +562,28 @@ local function LoadMainHub(remainingSeconds)
     UIListBtns.VerticalAlignment = Enum.VerticalAlignment.Center
     UIListBtns.Padding = UDim.new(0, 5)
 
-    local function CreateHeaderBtn(name, text, color)
+    local function CreateHeaderBtn(name, text, color, isDanger)
         local btn = Instance.new("TextButton", BtnHolder)
         btn.Name = name
         btn.Size = UDim2.new(0, 28, 0, 28)
         btn.BackgroundColor3 = color
+        btn.BackgroundTransparency = isDanger and 0.25 or 0.42
         btn.Text = text
         btn.TextColor3 = Color3.fromRGB(255, 255, 255)
         btn.Font = Enum.Font.GothamBold
         btn.TextSize = 12
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+        local bStroke = Instance.new("UIStroke", btn)
+        bStroke.Color = isDanger and Color3.fromRGB(255, 95, 110) or Color3.fromRGB(160, 175, 210)
+        bStroke.Transparency = 0.5
+        bStroke.Thickness = 1
         return btn
     end
 
-    local ResetPosBtn = CreateHeaderBtn("ResetPosBtn", "🔄", Color3.fromRGB(32, 32, 45))
-    local MinBtn = CreateHeaderBtn("MinBtn", "─", Color3.fromRGB(32, 32, 45))
-    local MaxBtn = CreateHeaderBtn("MaxBtn", "🗖", Color3.fromRGB(32, 32, 45))
-    local CloseBtn = CreateHeaderBtn("CloseBtn", "✕", Color3.fromRGB(220, 60, 70))
+    local ResetPosBtn = CreateHeaderBtn("ResetPosBtn", "🔄", Color3.fromRGB(30, 34, 48), false)
+    local MinBtn = CreateHeaderBtn("MinBtn", "─", Color3.fromRGB(30, 34, 48), false)
+    local MaxBtn = CreateHeaderBtn("MaxBtn", "🗖", Color3.fromRGB(30, 34, 48), false)
+    local CloseBtn = CreateHeaderBtn("CloseBtn", "✕", Color3.fromRGB(220, 60, 70), true)
 
     local defaultSize = UDim2.new(0, 600, 0, 400)
     local maximizedSize = UDim2.new(0, 750, 0, 480)
@@ -499,8 +591,8 @@ local function LoadMainHub(remainingSeconds)
 
     local function ShowFullMenu()
         MiniPopup.Visible = false
-        MainFrame.Visible = true
         ResetMenuPosition()
+        PlayOpenAnim(MainFrame, isMaximized and maximizedSize or defaultSize, 0.26)
     end
 
     local function CollapseToPopup()
@@ -538,10 +630,11 @@ local function LoadMainHub(remainingSeconds)
     -- TAB HOLDER BÊN TRÁI
     local TabHolder = Instance.new("ScrollingFrame", MainFrame)
     TabHolder.Size = UDim2.new(0, 150, 1, -60)
-    TabHolder.Position = UDim2.new(0, 10, 0, 55)
+    TabHolder.Position = UDim2.new(0, 10, 0, 56)
     TabHolder.BackgroundTransparency = 1
     TabHolder.ScrollBarThickness = 0
     TabHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    TabHolder.ZIndex = 2
 
     local TabList = Instance.new("UIListLayout", TabHolder)
     TabList.Padding = UDim.new(0, 6)
@@ -549,55 +642,64 @@ local function LoadMainHub(remainingSeconds)
     -- CONTENT HOLDER BÊN PHẢI
     local ContentHolder = Instance.new("Frame", MainFrame)
     ContentHolder.Size = UDim2.new(1, -175, 1, -60)
-    ContentHolder.Position = UDim2.new(0, 165, 0, 55)
+    ContentHolder.Position = UDim2.new(0, 165, 0, 56)
     ContentHolder.BackgroundTransparency = 1
+    ContentHolder.ZIndex = 2
 
     local TabNames = {
-        "1. Trang Chủ", "2. Chiến đấu", "3. Bay và chạy", 
+        "1. Trang Chủ", "2. Chiến đấu", "3. Bay và chạy",
         "4. Người Chơi", "5. Teleport", "6. Bá khí", "7. Hệ Thống"
     }
 
     local TabFrames = {}
     local TabButtons = {}
+    local TabStrokes = {}
 
-    -- UI BUILDERS
+    -- UI BUILDERS (GLASS + VIỀN SẮC NÉT)
     local function CreateSection(parentFrame, sectionTitle)
         local sectionLabel = Instance.new("TextLabel", parentFrame)
-        sectionLabel.Size = UDim2.new(1, -5, 0, 28)
-        sectionLabel.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+        sectionLabel.Size = UDim2.new(1, -6, 0, 28)
+        sectionLabel.BackgroundColor3 = Color3.fromRGB(28, 30, 44)
+        sectionLabel.BackgroundTransparency = 0.45
         sectionLabel.Text = "   📌 " .. string.upper(sectionTitle)
         sectionLabel.TextColor3 = Color3.fromRGB(255, 204, 0)
         sectionLabel.Font = Enum.Font.GothamBold
         sectionLabel.TextSize = 10
         sectionLabel.TextXAlignment = Enum.TextXAlignment.Left
-        Instance.new("UICorner", sectionLabel).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", sectionLabel).CornerRadius = UDim.new(0, 7)
+        local sStroke = Instance.new("UIStroke", sectionLabel)
+        sStroke.Color = Color3.fromRGB(255, 204, 0)
+        sStroke.Transparency = 0.65
+        sStroke.Thickness = 1
         return sectionLabel
     end
 
     local function CreateFeatureBtn(parentFrame, btnText, scriptUrl)
         local btn = Instance.new("TextButton", parentFrame)
-        btn.Size = UDim2.new(1, -5, 0, 34)
-        btn.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+        btn.Size = UDim2.new(1, -6, 0, 34)
+        btn.BackgroundColor3 = Color3.fromRGB(20, 23, 34)
+        btn.BackgroundTransparency = 0.48
         btn.Text = "  " .. btnText
-        btn.TextColor3 = Color3.fromRGB(230, 230, 240)
+        btn.TextColor3 = Color3.fromRGB(238, 240, 250)
         btn.Font = Enum.Font.GothamMedium
         btn.TextSize = 11
         btn.TextXAlignment = Enum.TextXAlignment.Left
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-        
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+
         local stroke = Instance.new("UIStroke", btn)
-        stroke.Color = Color3.fromRGB(35, 35, 50)
-        stroke.Thickness = 1
+        stroke.Color = Color3.fromRGB(140, 155, 195)
+        stroke.Transparency = 0.62
+        stroke.Thickness = 1.15
 
         btn.MouseEnter:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(32, 32, 45)}):Play()
-            TweenService:Create(stroke, TweenInfo.new(0.2), {Color = Color3.fromRGB(255, 204, 0)}):Play()
+            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundTransparency = 0.25, BackgroundColor3 = Color3.fromRGB(36, 40, 58)}):Play()
+            TweenService:Create(stroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(255, 204, 0), Transparency = 0.08}):Play()
         end)
         btn.MouseLeave:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(22, 22, 30)}):Play()
-            TweenService:Create(stroke, TweenInfo.new(0.2), {Color = Color3.fromRGB(35, 35, 50)}):Play()
+            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundTransparency = 0.48, BackgroundColor3 = Color3.fromRGB(20, 23, 34)}):Play()
+            TweenService:Create(stroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(140, 155, 195), Transparency = 0.62}):Play()
         end)
-        
+
         btn.MouseButton1Click:Connect(function()
             if type(scriptUrl) == "function" then
                 scriptUrl()
@@ -610,13 +712,15 @@ local function LoadMainHub(remainingSeconds)
 
     local function CreateInputBox(parentFrame, placeholderText, defaultVal, callback)
         local container = Instance.new("Frame", parentFrame)
-        container.Size = UDim2.new(1, -5, 0, 34)
-        container.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
-        Instance.new("UICorner", container).CornerRadius = UDim.new(0, 8)
-        
+        container.Size = UDim2.new(1, -6, 0, 34)
+        container.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
+        container.BackgroundTransparency = 0.48
+        Instance.new("UICorner", container).CornerRadius = UDim.new(0, 9)
+
         local stroke = Instance.new("UIStroke", container)
-        stroke.Color = Color3.fromRGB(35, 35, 50)
-        stroke.Thickness = 1
+        stroke.Color = Color3.fromRGB(0, 230, 255)
+        stroke.Transparency = 0.58
+        stroke.Thickness = 1.15
 
         local box = Instance.new("TextBox", container)
         box.Size = UDim2.new(1, -10, 1, 0)
@@ -638,24 +742,28 @@ local function LoadMainHub(remainingSeconds)
     local function CreateToggleBtn(parentFrame, btnText, defaultState, callback)
         local state = defaultState or false
         local btn = Instance.new("TextButton", parentFrame)
-        btn.Size = UDim2.new(1, -5, 0, 34)
-        btn.BackgroundColor3 = state and Color3.fromRGB(35, 65, 45) or Color3.fromRGB(22, 22, 30)
+        btn.Size = UDim2.new(1, -6, 0, 34)
+        btn.BackgroundColor3 = state and Color3.fromRGB(24, 68, 48) or Color3.fromRGB(20, 23, 34)
+        btn.BackgroundTransparency = state and 0.32 or 0.48
         btn.Text = (state and " 🟢 " or " 🔴 ") .. btnText
         btn.TextColor3 = Color3.fromRGB(255, 255, 255)
         btn.Font = Enum.Font.GothamMedium
         btn.TextSize = 11
         btn.TextXAlignment = Enum.TextXAlignment.Left
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-        
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+
         local stroke = Instance.new("UIStroke", btn)
-        stroke.Color = state and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(35, 35, 50)
-        stroke.Thickness = 1
-        
+        stroke.Color = state and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(140, 155, 195)
+        stroke.Transparency = state and 0.15 or 0.62
+        stroke.Thickness = 1.2
+
         btn.MouseButton1Click:Connect(function()
             state = not state
-            btn.BackgroundColor3 = state and Color3.fromRGB(35, 65, 45) or Color3.fromRGB(22, 22, 30)
+            btn.BackgroundColor3 = state and Color3.fromRGB(24, 68, 48) or Color3.fromRGB(20, 23, 34)
+            btn.BackgroundTransparency = state and 0.32 or 0.48
             btn.Text = (state and " 🟢 " or " 🔴 ") .. btnText
-            stroke.Color = state and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(35, 35, 50)
+            stroke.Color = state and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(140, 155, 195)
+            stroke.Transparency = state and 0.15 or 0.62
             callback(state)
         end)
         return btn
@@ -665,14 +773,21 @@ local function LoadMainHub(remainingSeconds)
     for i, name in ipairs(TabNames) do
         local tabBtn = Instance.new("TextButton", TabHolder)
         tabBtn.Size = UDim2.new(1, 0, 0, 36)
-        tabBtn.BackgroundColor3 = (i == 1) and Color3.fromRGB(255, 204, 0) or Color3.fromRGB(22, 22, 30)
+        tabBtn.BackgroundColor3 = (i == 1) and Color3.fromRGB(255, 204, 0) or Color3.fromRGB(22, 25, 38)
+        tabBtn.BackgroundTransparency = (i == 1) and 0.12 or 0.48
         tabBtn.Text = name
-        tabBtn.TextColor3 = (i == 1) and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(180, 180, 195)
+        tabBtn.TextColor3 = (i == 1) and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(205, 212, 230)
         tabBtn.Font = Enum.Font.GothamBold
         tabBtn.TextSize = 11
-        Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 8)
-        
+        Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 9)
+
+        local tStroke = Instance.new("UIStroke", tabBtn)
+        tStroke.Color = (i == 1) and Color3.fromRGB(255, 230, 110) or Color3.fromRGB(120, 135, 175)
+        tStroke.Transparency = (i == 1) and 0.1 or 0.65
+        tStroke.Thickness = 1.2
+
         TabButtons[i] = tabBtn
+        TabStrokes[i] = tStroke
 
         local cFrame = Instance.new("ScrollingFrame", ContentHolder)
         cFrame.Size = UDim2.new(1, 0, 1, 0)
@@ -680,20 +795,23 @@ local function LoadMainHub(remainingSeconds)
         cFrame.Visible = (i == 1)
         cFrame.ScrollBarThickness = 2
         cFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        
+
         Instance.new("UIListLayout", cFrame).Padding = UDim.new(0, 6)
         TabFrames[i] = cFrame
 
         tabBtn.MouseButton1Click:Connect(function()
             for j, frame in ipairs(TabFrames) do
-                frame.Visible = (j == i)
-                TabButtons[j].BackgroundColor3 = (j == i) and Color3.fromRGB(255, 204, 0) or Color3.fromRGB(22, 22, 30)
-                TabButtons[j].TextColor3 = (j == i) and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(180, 180, 195)
+                local active = (j == i)
+                frame.Visible = active
+                TabButtons[j].BackgroundColor3 = active and Color3.fromRGB(255, 204, 0) or Color3.fromRGB(22, 25, 38)
+                TabButtons[j].BackgroundTransparency = active and 0.12 or 0.48
+                TabButtons[j].TextColor3 = active and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(205, 212, 230)
+                TabStrokes[j].Color = active and Color3.fromRGB(255, 230, 110) or Color3.fromRGB(120, 135, 175)
+                TabStrokes[j].Transparency = active and 0.1 or 0.65
             end
         end)
     end
 
-    -- TÌM KIẾM CÔNG CỤ
     TopSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
         local searchText = string.lower(TopSearchBox.Text)
         for _, tabFrame in ipairs(TabFrames) do
@@ -707,9 +825,53 @@ local function LoadMainHub(remainingSeconds)
         end
     end)
 
-    -- TAB 1: TRANG CHỦ
-    CreateSection(TabFrames[1], "Chúc mọi người chơi game vui vẻ và cảm ơn đã dùng script!")
-    CreateSection(TabFrames[1], "Thời gian Key còn lại: " .. FormatRemainingTime(remainingSeconds))
+    -- TAB 1: TRANG CHỦ (BANNER ẢNH + THÔNG TIN + ĐẾM NGƯỢC KEY)
+    local BannerCard = Instance.new("Frame", TabFrames[1])
+    BannerCard.Size = UDim2.new(1, -6, 0, 118)
+    BannerCard.BackgroundColor3 = Color3.fromRGB(20, 23, 36)
+    BannerCard.ClipsDescendants = true
+    Instance.new("UICorner", BannerCard).CornerRadius = UDim.new(0, 12)
+    local BannerStroke = Instance.new("UIStroke", BannerCard)
+    BannerStroke.Color = Color3.fromRGB(255, 204, 0)
+    BannerStroke.Transparency = 0.35
+    BannerStroke.Thickness = 1.4
+
+    local BannerImg = Instance.new("ImageLabel", BannerCard)
+    BannerImg.Size = UDim2.new(1, 0, 1, 0)
+    BannerImg.BackgroundTransparency = 1
+    BannerImg.Image = ResolveImageAsset(HUB_BG_FILE, HUB_BANNER_FALLBACK)
+    BannerImg.ScaleType = Enum.ScaleType.Crop
+    BannerImg.ImageTransparency = 0.25
+
+    local BannerGrad = Instance.new("UIGradient", BannerImg)
+    BannerGrad.Rotation = 90
+    BannerGrad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.2),
+        NumberSequenceKeypoint.new(1, 0.88)
+    })
+
+    local BannerText = Instance.new("TextLabel", BannerCard)
+    BannerText.Size = UDim2.new(1, -20, 1, -14)
+    BannerText.Position = UDim2.new(0, 12, 0, 8)
+    BannerText.BackgroundTransparency = 1
+    BannerText.Text = "🐥 VỊT VÀNG HUB\nXin chào, " .. LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")\nChúc mọi người chơi game vui vẻ!"
+    BannerText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    BannerText.Font = Enum.Font.GothamBold
+    BannerText.TextSize = 13
+    BannerText.TextXAlignment = Enum.TextXAlignment.Left
+    BannerText.TextYAlignment = Enum.TextYAlignment.Bottom
+
+    local keySec = CreateSection(TabFrames[1], "Thời gian Key còn lại: " .. FormatRemainingTime(remainingSeconds))
+    if type(remainingSeconds) == "number" then
+        task.spawn(function()
+            local left = remainingSeconds
+            while VitVangGui.Parent and keySec.Parent and left > 0 do
+                task.wait(1)
+                left = left - 1
+                keySec.Text = "   📌 THỜI GIAN KEY CÒN LẠI: " .. FormatRemainingTime(left)
+            end
+        end)
+    end
 
     -- TAB 2: CHIẾN ĐẤU
     CreateSection(TabFrames[2], "Tùy Chỉnh Hitbox Đối Thủ")
@@ -816,7 +978,7 @@ local function LoadMainHub(remainingSeconds)
     -- TAB 6: BÁ KHÍ
     CreateSection(TabFrames[6], "Hiệu Ứng & Kỹ Năng")
     CreateFeatureBtn(TabFrames[6], "Xe Bay Màu", "https://pastefy.app/US3FPndK/raw")
-    CreateFeatureBtn(TabFrames[6], "Đổi Màu Xe", "https://pastefy.app/qUIxDuR3/raw")
+    CreateFeatureBtn(TabFrames[6], "Độ Xe", "https://pastefy.app/ZZF3FkbU/raw")
     CreateFeatureBtn(TabFrames[6], "Cánh Tay Hiệu Ứng", "https://pastefy.app/0otRDxfv/raw")
     CreateFeatureBtn(TabFrames[6], "Cơ Thể Bay Màu", "https://pastefy.app/W3mfiHWB/raw")
     CreateFeatureBtn(TabFrames[6], "Hiệu Ứng Khi Chết", "https://pastefy.app/IcWEjmuu/raw")
@@ -838,6 +1000,9 @@ local function LoadMainHub(remainingSeconds)
     CreateFeatureBtn(TabFrames[7], "Giảm Lag OK", "https://pastefy.app/5KANZYgr/raw")
     CreateFeatureBtn(TabFrames[7], "Giảm Lag (Fix Lag)", "https://raw.githubusercontent.com/TurboLite/Script/main/FixLag.lua")
     CreateFeatureBtn(TabFrames[7], "Chống Treo (Anti-AFK)", "https://pastebin.com/raw/RZK9XdtH")
+
+    -- Chạy hiệu ứng mở menu ngay lần đầu load
+    PlayOpenAnim(MainFrame, defaultSize, 0.32)
 end
 
 -- =======================================================
@@ -858,15 +1023,18 @@ else
     local KeyFrame = Instance.new("Frame")
     KeyFrame.Name = "KeyFrame"
     KeyFrame.Parent = KeyGui
-    KeyFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 22)
+    KeyFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
     KeyFrame.Position = UDim2.new(0.5, -175, 0.5, -110)
     KeyFrame.Size = UDim2.new(0, 350, 0, 220)
+    KeyFrame.ClipsDescendants = true
     KeyFrame.Active = true
     KeyFrame.Draggable = true
-    Instance.new("UICorner", KeyFrame).CornerRadius = UDim.new(0, 12)
+    ApplyGlassStyle(KeyFrame, 0.34)
+    Instance.new("UICorner", KeyFrame).CornerRadius = UDim.new(0, 14)
+    AttachBackgroundImage(KeyFrame, ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK), 0.78, 14)
 
     local KeyStroke = Instance.new("UIStroke", KeyFrame)
-    KeyStroke.Thickness = 2
+    KeyStroke.Thickness = 2.4
     KeyStroke.Color = Color3.fromRGB(255, 204, 0)
 
     local KeyTitle = Instance.new("TextLabel", KeyFrame)
@@ -877,20 +1045,25 @@ else
     KeyTitle.Position = UDim2.new(0, 0, 0, 15)
     KeyTitle.Size = UDim2.new(1, 0, 0, 25)
     KeyTitle.BackgroundTransparency = 1
+    KeyTitle.ZIndex = 2
 
     local KeyInput = Instance.new("TextBox", KeyFrame)
     KeyInput.Size = UDim2.new(0.85, 0, 0, 38)
     KeyInput.Position = UDim2.new(0.075, 0, 0.28, 0)
     KeyInput.PlaceholderText = "Nhập Key"
-    KeyInput.PlaceholderColor3 = Color3.fromRGB(120, 120, 140)
+    KeyInput.PlaceholderColor3 = Color3.fromRGB(155, 162, 185)
     KeyInput.Text = ""
-    KeyInput.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+    KeyInput.BackgroundColor3 = Color3.fromRGB(18, 20, 32)
+    KeyInput.BackgroundTransparency = 0.45
     KeyInput.TextColor3 = Color3.fromRGB(255, 255, 255)
     KeyInput.Font = Enum.Font.GothamMedium
     KeyInput.TextSize = 12
-    Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 8)
+    KeyInput.ZIndex = 2
+    Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 9)
     local InputStroke = Instance.new("UIStroke", KeyInput)
-    InputStroke.Color = Color3.fromRGB(45, 45, 60)
+    InputStroke.Color = Color3.fromRGB(0, 230, 255)
+    InputStroke.Transparency = 0.45
+    InputStroke.Thickness = 1.2
 
     local initialStatus = "Mỗi máy 1 key - Hạn 24h (hoặc Vĩnh viễn) - Nhập Key"
     if statusCodeOrRemaining == "EXPIRED_24H" then
@@ -901,32 +1074,44 @@ else
 
     local StatusLabel = Instance.new("TextLabel", KeyFrame)
     StatusLabel.Text = initialStatus
-    StatusLabel.TextColor3 = Color3.fromRGB(180, 180, 195)
+    StatusLabel.TextColor3 = Color3.fromRGB(205, 212, 230)
     StatusLabel.Font = Enum.Font.Gotham
     StatusLabel.TextSize = 10
     StatusLabel.Position = UDim2.new(0, 0, 0.48, 0)
     StatusLabel.Size = UDim2.new(1, 0, 0, 20)
     StatusLabel.BackgroundTransparency = 1
+    StatusLabel.ZIndex = 2
 
     local SubmitBtn = Instance.new("TextButton", KeyFrame)
     SubmitBtn.Size = UDim2.new(0.4, 0, 0, 35)
     SubmitBtn.Position = UDim2.new(0.075, 0, 0.65, 0)
     SubmitBtn.BackgroundColor3 = Color3.fromRGB(255, 204, 0)
+    SubmitBtn.BackgroundTransparency = 0.1
     SubmitBtn.Text = "Xác Nhận Key"
     SubmitBtn.TextColor3 = Color3.fromRGB(15, 15, 20)
     SubmitBtn.Font = Enum.Font.GothamBold
     SubmitBtn.TextSize = 11
-    Instance.new("UICorner", SubmitBtn).CornerRadius = UDim.new(0, 8)
+    SubmitBtn.ZIndex = 2
+    Instance.new("UICorner", SubmitBtn).CornerRadius = UDim.new(0, 9)
+    local SubmitStroke = Instance.new("UIStroke", SubmitBtn)
+    SubmitStroke.Color = Color3.fromRGB(255, 235, 120)
+    SubmitStroke.Thickness = 1.2
 
     local GetKeyBtn = Instance.new("TextButton", KeyFrame)
     GetKeyBtn.Size = UDim2.new(0.4, 0, 0, 35)
     GetKeyBtn.Position = UDim2.new(0.525, 0, 0.65, 0)
-    GetKeyBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 45)
+    GetKeyBtn.BackgroundColor3 = Color3.fromRGB(28, 32, 48)
+    GetKeyBtn.BackgroundTransparency = 0.35
     GetKeyBtn.Text = "Lấy Key (Copy Link)"
     GetKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     GetKeyBtn.Font = Enum.Font.GothamBold
     GetKeyBtn.TextSize = 11
-    Instance.new("UICorner", GetKeyBtn).CornerRadius = UDim.new(0, 8)
+    GetKeyBtn.ZIndex = 2
+    Instance.new("UICorner", GetKeyBtn).CornerRadius = UDim.new(0, 9)
+    local GetKeyStroke = Instance.new("UIStroke", GetKeyBtn)
+    GetKeyStroke.Color = Color3.fromRGB(0, 230, 255)
+    GetKeyStroke.Transparency = 0.45
+    GetKeyStroke.Thickness = 1.2
 
     GetKeyBtn.MouseButton1Click:Connect(function()
         if setclipboard then
@@ -942,7 +1127,6 @@ else
     SubmitBtn.MouseButton1Click:Connect(function()
         local enteredKey = NormalizeKey(KeyInput.Text)
 
-        -- Kiểm tra nếu máy này từng dùng 1 key khác thì không cho đổi sang key khác
         local latestSession = LoadKeySession()
         if latestSession and latestSession.deviceId == GetDeviceFingerprint() then
             local prevKey = NormalizeKey(latestSession.key)
@@ -983,4 +1167,6 @@ else
             end
         end
     end)
+
+    PlayOpenAnim(KeyFrame, UDim2.new(0, 350, 0, 220), 0.3)
 end
