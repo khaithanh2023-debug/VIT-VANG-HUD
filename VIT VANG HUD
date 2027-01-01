@@ -22,10 +22,12 @@ local GET_KEY_LINK = "https://share.gemini.google/3nfRNYEN49KB"
 local KEY_DATA_FILE = "VitVangHub_KeySession.json"
 local KEY_DURATION_SECONDS = 24 * 60 * 60 -- 24 giờ
 
--- CẤU HÌNH ẢNH NỀN / BANNER (Đặt file vào thư mục workspace của executor hoặc dùng rbxassetid)
+-- CẤU HÌNH ẢNH NỀN / BANNER & TUYẾT RƠI
 local HUB_BG_FILE = "VitVangHub/bg.png"
-local HUB_BG_FALLBACK = "rbxassetid://6073628839" -- Đổi sang asset ID ảnh bạn muốn nếu không dùng file local
+local HUB_BG_FALLBACK = "rbxassetid://6073628839"
 local HUB_BANNER_FALLBACK = "rbxassetid://6073628839"
+local SNOW_TEXTURE = "rbxassetid://11457536156" -- Hạt tuyết mềm (fallback tự vẽ tròn nếu executor không load)
+local SNOW_COUNT = 38
 
 local ACTIVE_KEYS = {
     ["THEANH-9K4M-2X7P-8Q1L"] = true,
@@ -153,7 +155,6 @@ local function ValidateSavedSession()
     return true, remaining, session
 end
 
--- Helper lấy ảnh từ file local (executor) hoặc fallback rbxassetid
 local function ResolveImageAsset(filePath, fallbackAsset)
     if getcustomasset and isfile and pcall(isfile, filePath) and isfile(filePath) then
         local ok, asset = pcall(getcustomasset, filePath)
@@ -164,7 +165,6 @@ local function ResolveImageAsset(filePath, fallbackAsset)
     return fallbackAsset
 end
 
--- Helper tạo hiệu ứng kính mờ + gradient nhẹ
 local function ApplyGlassStyle(frame, bgTransparency, topColor, bottomColor)
     frame.BackgroundTransparency = bgTransparency or 0.38
     local grad = Instance.new("UIGradient", frame)
@@ -180,19 +180,33 @@ local function ApplyGlassStyle(frame, bgTransparency, topColor, bottomColor)
     return grad
 end
 
--- Helper thêm ảnh nền mờ có gradient phủ tối
-local function AttachBackgroundImage(parentFrame, imageAsset, imageTransparency, cornerRadius)
+-- Bọc nền + tuyết rơi trong Frame ClipsDescendants + UICorner để không lòi góc
+local function AttachSnowBackground(parentFrame, imageAsset, imageTransparency, cornerRadius, snowCount)
+    local radius = cornerRadius or 16
+    local count = snowCount or SNOW_COUNT
+
+    local clipHolder = Instance.new("Frame")
+    clipHolder.Name = "BackgroundClip"
+    clipHolder.Parent = parentFrame
+    clipHolder.Size = UDim2.new(1, 0, 1, 0)
+    clipHolder.Position = UDim2.new(0, 0, 0, 0)
+    clipHolder.BackgroundTransparency = 1
+    clipHolder.BorderSizePixel = 0
+    clipHolder.ClipsDescendants = true
+    clipHolder.ZIndex = 0
+    Instance.new("UICorner", clipHolder).CornerRadius = UDim.new(0, radius)
+
     local bgImg = Instance.new("ImageLabel")
     bgImg.Name = "BackgroundArt"
-    bgImg.Parent = parentFrame
+    bgImg.Parent = clipHolder
     bgImg.Size = UDim2.new(1, 0, 1, 0)
     bgImg.Position = UDim2.new(0, 0, 0, 0)
     bgImg.BackgroundTransparency = 1
+    bgImg.BorderSizePixel = 0
     bgImg.Image = imageAsset
     bgImg.ImageTransparency = imageTransparency or 0.72
     bgImg.ScaleType = Enum.ScaleType.Crop
-    bgImg.ZIndex = 0
-    Instance.new("UICorner", bgImg).CornerRadius = UDim.new(0, cornerRadius or 16)
+    bgImg.ZIndex = 1
 
     local overlay = Instance.new("UIGradient", bgImg)
     overlay.Rotation = 90
@@ -202,29 +216,104 @@ local function AttachBackgroundImage(parentFrame, imageAsset, imageTransparency,
         NumberSequenceKeypoint.new(1, 0.92)
     })
 
-    return bgImg
+    local snowLayer = Instance.new("Frame")
+    snowLayer.Name = "SnowLayer"
+    snowLayer.Parent = clipHolder
+    snowLayer.Size = UDim2.new(1, 0, 1, 0)
+    snowLayer.Position = UDim2.new(0, 0, 0, 0)
+    snowLayer.BackgroundTransparency = 1
+    snowLayer.BorderSizePixel = 0
+    snowLayer.ClipsDescendants = true
+    snowLayer.ZIndex = 2
+
+    local rng = Random.new()
+    local flakes = {}
+
+    for i = 1, count do
+        local size = rng:NextInteger(4, 11)
+        local isFar = size <= 6
+
+        local flake = Instance.new("ImageLabel")
+        flake.Name = "SnowFlake"
+        flake.Parent = snowLayer
+        flake.Size = UDim2.new(0, size, 0, size)
+        flake.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        flake.BackgroundTransparency = 1
+        flake.Image = SNOW_TEXTURE
+        flake.ImageColor3 = isFar and Color3.fromRGB(215, 235, 255) or Color3.fromRGB(255, 255, 255)
+        flake.ImageTransparency = isFar and rng:NextNumber(0.45, 0.72) or rng:NextNumber(0.12, 0.38)
+        flake.BorderSizePixel = 0
+        flake.ZIndex = 2
+
+        -- Dự phòng hình tròn nếu executor không tải được SNOW_TEXTURE
+        local corner = Instance.new("UICorner", flake)
+        corner.CornerRadius = UDim.new(1, 0)
+
+        table.insert(flakes, {
+            obj = flake,
+            x = rng:NextNumber(-0.08, 1.05),
+            y = rng:NextNumber(-0.2, 1.0),
+            speedY = isFar and rng:NextNumber(0.045, 0.095) or rng:NextNumber(0.10, 0.22),
+            driftX = rng:NextNumber(-0.03, 0.05),
+            swayAmp = rng:NextNumber(0.008, 0.025),
+            swayFreq = rng:NextNumber(1.2, 2.8),
+            phase = rng:NextNumber(0, math.pi * 2),
+            rotSpeed = rng:NextNumber(-65, 65),
+            rot = rng:NextNumber(0, 360)
+        })
+    end
+
+    local conn
+    conn = RunService.RenderStepped:Connect(function(dt)
+        if not parentFrame.Parent or not clipHolder.Parent then
+            if conn then conn:Disconnect() end
+            return
+        end
+        if not parentFrame.Visible then return end
+
+        local t = os.clock()
+        for _, f in ipairs(flakes) do
+            f.y = f.y + f.speedY * dt
+            f.x = f.x + f.driftX * dt
+            f.rot = (f.rot + f.rotSpeed * dt) % 360
+
+            if f.y > 1.08 then
+                f.y = -0.10
+                f.x = rng:NextNumber(-0.08, 1.05)
+            end
+            if f.x > 1.08 then
+                f.x = -0.08
+            elseif f.x < -0.12 then
+                f.x = 1.05
+            end
+
+            local sway = math.sin(t * f.swayFreq + f.phase) * f.swayAmp
+            f.obj.Position = UDim2.new(f.x + sway, 0, f.y, 0)
+            f.obj.Rotation = f.rot
+        end
+    end)
+
+    return bgImg, snowLayer
 end
 
--- Helper hiệu ứng mở frame mượt (zoom + fade)
+-- Animate UIScale thay vì Size để tránh giật / lòi góc
 local function PlayOpenAnim(frame, targetSize, duration)
     frame.Visible = true
-    local finalSize = targetSize or frame.Size
-    local startSize = UDim2.new(
-        finalSize.X.Scale,
-        math.max(0, finalSize.X.Offset * 0.92),
-        finalSize.Y.Scale,
-        math.max(0, finalSize.Y.Offset * 0.92)
-    )
-    frame.Size = startSize
+    if targetSize then
+        frame.Size = targetSize
+    end
 
     local scale = frame:FindFirstChildOfClass("UIScale")
     if not scale then
         scale = Instance.new("UIScale", frame)
     end
-    scale.Scale = 0.94
+    scale.Scale = 0.92
 
-    TweenService:Create(scale, TweenInfo.new(duration or 0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
-    TweenService:Create(frame, TweenInfo.new(duration or 0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = finalSize}):Play()
+    TweenService:Create(
+        scale,
+        TweenInfo.new(duration or 0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Scale = 1}
+    ):Play()
 end
 
 -- KHỞI TẠO HUB CHÍNH KHI XÁC THỰC THÀNH CÔNG
@@ -358,7 +447,7 @@ local function LoadMainHub(remainingSeconds)
         Color3.fromRGB(0, 255, 128)
     }
 
-    -- NÚT BẤM MỞ/ẨN MENU (GLASS + VIỀN NEON)
+    -- NÚT BẤM MỞ/ẨN MENU
     local LogoBtn = Instance.new("TextButton")
     LogoBtn.Name = "LogoButton"
     LogoBtn.Parent = VitVangGui
@@ -410,7 +499,7 @@ local function LoadMainHub(remainingSeconds)
     LogoLabel.TextSize = 13
     LogoLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-    -- POP-UP THU NHỎ TRONG SUỐT
+    -- POP-UP THU NHỎ
     local MiniPopup = Instance.new("Frame")
     MiniPopup.Name = "MiniPopup"
     MiniPopup.Parent = VitVangGui
@@ -455,7 +544,7 @@ local function LoadMainHub(remainingSeconds)
     RestoreStroke.Transparency = 0.45
     RestoreStroke.Thickness = 1
 
-    -- KHUNG MENU CHÍNH TRONG SUỐT + ẢNH NỀN + VIỀN CHẤT
+    -- KHUNG MENU CHÍNH + ẢNH NỀN + TUYẾT RƠI
     local MainFrame = Instance.new("Frame")
     MainFrame.Name = "MainFrame"
     MainFrame.Parent = VitVangGui
@@ -468,7 +557,7 @@ local function LoadMainHub(remainingSeconds)
     ApplyGlassStyle(MainFrame, 0.32, Color3.fromRGB(35, 38, 56), Color3.fromRGB(10, 11, 18))
     Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 16)
 
-    AttachBackgroundImage(MainFrame, hubBgAsset, 0.72, 16)
+    AttachSnowBackground(MainFrame, hubBgAsset, 0.72, 16, SNOW_COUNT)
 
     local function ResetMenuPosition()
         local size = MainFrame.Size
@@ -479,6 +568,7 @@ local function LoadMainHub(remainingSeconds)
     MainStroke.Thickness = 2.6
     MainStroke.Color = ColorList[1]
     MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    pcall(function() MainStroke.ZIndex = 10 end)
 
     task.spawn(function()
         while VitVangGui.Parent do
@@ -497,13 +587,23 @@ local function LoadMainHub(remainingSeconds)
         end
     end)
 
-    -- TOP BAR KÍNH MỜ + ĐƯỜNG PHÂN CÁCH VIỀN
+    -- TOP BAR BO GÓC KHỚP MAINFRAME
     local TopBar = Instance.new("Frame", MainFrame)
     TopBar.Size = UDim2.new(1, 0, 0, 50)
     TopBar.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
     TopBar.BackgroundTransparency = 0.35
     TopBar.BorderSizePixel = 0
-    TopBar.ZIndex = 2
+    TopBar.ClipsDescendants = true
+    TopBar.ZIndex = 3
+    Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 16)
+
+    local TopBottomFill = Instance.new("Frame", TopBar)
+    TopBottomFill.Size = UDim2.new(1, 0, 0, 16)
+    TopBottomFill.Position = UDim2.new(0, 0, 1, -16)
+    TopBottomFill.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+    TopBottomFill.BackgroundTransparency = 0.35
+    TopBottomFill.BorderSizePixel = 0
+    TopBottomFill.ZIndex = 2
 
     local TopDivider = Instance.new("Frame", TopBar)
     TopDivider.Size = UDim2.new(1, -20, 0, 1)
@@ -511,12 +611,14 @@ local function LoadMainHub(remainingSeconds)
     TopDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     TopDivider.BackgroundTransparency = 0.82
     TopDivider.BorderSizePixel = 0
+    TopDivider.ZIndex = 4
 
     local AvatarImg = Instance.new("ImageLabel", TopBar)
     AvatarImg.Size = UDim2.new(0, 34, 0, 34)
     AvatarImg.Position = UDim2.new(0, 10, 0, 8)
     AvatarImg.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
     AvatarImg.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+    AvatarImg.ZIndex = 4
     Instance.new("UICorner", AvatarImg).CornerRadius = UDim.new(1, 0)
     local TopAvatarStroke = Instance.new("UIStroke", AvatarImg)
     TopAvatarStroke.Color = Color3.fromRGB(255, 204, 0)
@@ -532,6 +634,7 @@ local function LoadMainHub(remainingSeconds)
     TopTitle.Size = UDim2.new(0, 120, 1, 0)
     TopTitle.BackgroundTransparency = 1
     TopTitle.TextXAlignment = Enum.TextXAlignment.Left
+    TopTitle.ZIndex = 4
 
     local TopSearchBox = Instance.new("TextBox", TopBar)
     TopSearchBox.Size = UDim2.new(0, 180, 0, 30)
@@ -544,6 +647,7 @@ local function LoadMainHub(remainingSeconds)
     TopSearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
     TopSearchBox.Font = Enum.Font.Gotham
     TopSearchBox.TextSize = 11
+    TopSearchBox.ZIndex = 4
     Instance.new("UICorner", TopSearchBox).CornerRadius = UDim.new(0, 9)
 
     local SearchStroke = Instance.new("UIStroke", TopSearchBox)
@@ -555,6 +659,7 @@ local function LoadMainHub(remainingSeconds)
     BtnHolder.Size = UDim2.new(0, 140, 1, 0)
     BtnHolder.Position = UDim2.new(1, -145, 0, 0)
     BtnHolder.BackgroundTransparency = 1
+    BtnHolder.ZIndex = 4
 
     local UIListBtns = Instance.new("UIListLayout", BtnHolder)
     UIListBtns.FillDirection = Enum.FillDirection.Horizontal
@@ -572,6 +677,7 @@ local function LoadMainHub(remainingSeconds)
         btn.TextColor3 = Color3.fromRGB(255, 255, 255)
         btn.Font = Enum.Font.GothamBold
         btn.TextSize = 12
+        btn.ZIndex = 5
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
         local bStroke = Instance.new("UIStroke", btn)
         bStroke.Color = isDanger and Color3.fromRGB(255, 95, 110) or Color3.fromRGB(160, 175, 210)
@@ -634,7 +740,7 @@ local function LoadMainHub(remainingSeconds)
     TabHolder.BackgroundTransparency = 1
     TabHolder.ScrollBarThickness = 0
     TabHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    TabHolder.ZIndex = 2
+    TabHolder.ZIndex = 4
 
     local TabList = Instance.new("UIListLayout", TabHolder)
     TabList.Padding = UDim.new(0, 6)
@@ -644,7 +750,7 @@ local function LoadMainHub(remainingSeconds)
     ContentHolder.Size = UDim2.new(1, -175, 1, -60)
     ContentHolder.Position = UDim2.new(0, 165, 0, 56)
     ContentHolder.BackgroundTransparency = 1
-    ContentHolder.ZIndex = 2
+    ContentHolder.ZIndex = 4
 
     local TabNames = {
         "1. Trang Chủ", "2. Chiến đấu", "3. Bay và chạy",
@@ -655,7 +761,6 @@ local function LoadMainHub(remainingSeconds)
     local TabButtons = {}
     local TabStrokes = {}
 
-    -- UI BUILDERS (GLASS + VIỀN SẮC NÉT)
     local function CreateSection(parentFrame, sectionTitle)
         local sectionLabel = Instance.new("TextLabel", parentFrame)
         sectionLabel.Size = UDim2.new(1, -6, 0, 28)
@@ -825,7 +930,7 @@ local function LoadMainHub(remainingSeconds)
         end
     end)
 
-    -- TAB 1: TRANG CHỦ (BANNER ẢNH + THÔNG TIN + ĐẾM NGƯỢC KEY)
+    -- TAB 1: TRANG CHỦ
     local BannerCard = Instance.new("Frame", TabFrames[1])
     BannerCard.Size = UDim2.new(1, -6, 0, 118)
     BannerCard.BackgroundColor3 = Color3.fromRGB(20, 23, 36)
@@ -842,6 +947,7 @@ local function LoadMainHub(remainingSeconds)
     BannerImg.Image = ResolveImageAsset(HUB_BG_FILE, HUB_BANNER_FALLBACK)
     BannerImg.ScaleType = Enum.ScaleType.Crop
     BannerImg.ImageTransparency = 0.25
+    BannerImg.ZIndex = 1
 
     local BannerGrad = Instance.new("UIGradient", BannerImg)
     BannerGrad.Rotation = 90
@@ -860,6 +966,7 @@ local function LoadMainHub(remainingSeconds)
     BannerText.TextSize = 13
     BannerText.TextXAlignment = Enum.TextXAlignment.Left
     BannerText.TextYAlignment = Enum.TextYAlignment.Bottom
+    BannerText.ZIndex = 2
 
     local keySec = CreateSection(TabFrames[1], "Thời gian Key còn lại: " .. FormatRemainingTime(remainingSeconds))
     if type(remainingSeconds) == "number" then
@@ -1001,7 +1108,6 @@ local function LoadMainHub(remainingSeconds)
     CreateFeatureBtn(TabFrames[7], "Giảm Lag (Fix Lag)", "https://raw.githubusercontent.com/TurboLite/Script/main/FixLag.lua")
     CreateFeatureBtn(TabFrames[7], "Chống Treo (Anti-AFK)", "https://pastebin.com/raw/RZK9XdtH")
 
-    -- Chạy hiệu ứng mở menu ngay lần đầu load
     PlayOpenAnim(MainFrame, defaultSize, 0.32)
 end
 
@@ -1031,11 +1137,12 @@ else
     KeyFrame.Draggable = true
     ApplyGlassStyle(KeyFrame, 0.34)
     Instance.new("UICorner", KeyFrame).CornerRadius = UDim.new(0, 14)
-    AttachBackgroundImage(KeyFrame, ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK), 0.78, 14)
+    AttachSnowBackground(KeyFrame, ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK), 0.78, 14, 22)
 
     local KeyStroke = Instance.new("UIStroke", KeyFrame)
     KeyStroke.Thickness = 2.4
     KeyStroke.Color = Color3.fromRGB(255, 204, 0)
+    pcall(function() KeyStroke.ZIndex = 10 end)
 
     local KeyTitle = Instance.new("TextLabel", KeyFrame)
     KeyTitle.Text = "🔑 VỊT VÀNG HUB - KEY SYSTEM"
@@ -1045,7 +1152,7 @@ else
     KeyTitle.Position = UDim2.new(0, 0, 0, 15)
     KeyTitle.Size = UDim2.new(1, 0, 0, 25)
     KeyTitle.BackgroundTransparency = 1
-    KeyTitle.ZIndex = 2
+    KeyTitle.ZIndex = 4
 
     local KeyInput = Instance.new("TextBox", KeyFrame)
     KeyInput.Size = UDim2.new(0.85, 0, 0, 38)
@@ -1058,7 +1165,7 @@ else
     KeyInput.TextColor3 = Color3.fromRGB(255, 255, 255)
     KeyInput.Font = Enum.Font.GothamMedium
     KeyInput.TextSize = 12
-    KeyInput.ZIndex = 2
+    KeyInput.ZIndex = 4
     Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 9)
     local InputStroke = Instance.new("UIStroke", KeyInput)
     InputStroke.Color = Color3.fromRGB(0, 230, 255)
@@ -1080,7 +1187,7 @@ else
     StatusLabel.Position = UDim2.new(0, 0, 0.48, 0)
     StatusLabel.Size = UDim2.new(1, 0, 0, 20)
     StatusLabel.BackgroundTransparency = 1
-    StatusLabel.ZIndex = 2
+    StatusLabel.ZIndex = 4
 
     local SubmitBtn = Instance.new("TextButton", KeyFrame)
     SubmitBtn.Size = UDim2.new(0.4, 0, 0, 35)
@@ -1091,7 +1198,7 @@ else
     SubmitBtn.TextColor3 = Color3.fromRGB(15, 15, 20)
     SubmitBtn.Font = Enum.Font.GothamBold
     SubmitBtn.TextSize = 11
-    SubmitBtn.ZIndex = 2
+    SubmitBtn.ZIndex = 4
     Instance.new("UICorner", SubmitBtn).CornerRadius = UDim.new(0, 9)
     local SubmitStroke = Instance.new("UIStroke", SubmitBtn)
     SubmitStroke.Color = Color3.fromRGB(255, 235, 120)
@@ -1106,7 +1213,7 @@ else
     GetKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     GetKeyBtn.Font = Enum.Font.GothamBold
     GetKeyBtn.TextSize = 11
-    GetKeyBtn.ZIndex = 2
+    GetKeyBtn.ZIndex = 4
     Instance.new("UICorner", GetKeyBtn).CornerRadius = UDim.new(0, 9)
     local GetKeyStroke = Instance.new("UIStroke", GetKeyBtn)
     GetKeyStroke.Color = Color3.fromRGB(0, 230, 255)
