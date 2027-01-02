@@ -26,7 +26,7 @@ local KEY_DURATION_SECONDS = 24 * 60 * 60 -- 24 giờ
 local HUB_BG_FILE = "VitVangHub/bg.png"
 local HUB_BG_FALLBACK = "rbxassetid://6073628839"
 local HUB_BANNER_FALLBACK = "rbxassetid://6073628839"
-local SNOW_TEXTURE = "rbxassetid://11457536156" -- Hạt tuyết mềm (fallback tự vẽ tròn nếu executor không load)
+local SNOW_TEXTURE = "rbxassetid://11457536156"
 local SNOW_COUNT = 38
 
 local ACTIVE_KEYS = {
@@ -245,7 +245,6 @@ local function AttachSnowBackground(parentFrame, imageAsset, imageTransparency, 
         flake.BorderSizePixel = 0
         flake.ZIndex = 2
 
-        -- Dự phòng hình tròn nếu executor không tải được SNOW_TEXTURE
         local corner = Instance.new("UICorner", flake)
         corner.CornerRadius = UDim.new(1, 0)
 
@@ -1085,7 +1084,7 @@ local function LoadMainHub(remainingSeconds)
     -- TAB 6: BÁ KHÍ
     CreateSection(TabFrames[6], "Hiệu Ứng & Kỹ Năng")
     CreateFeatureBtn(TabFrames[6], "Xe Bay Màu", "https://pastefy.app/US3FPndK/raw")
-    CreateFeatureBtn(TabFrames[6], "Độ Xe", "https://pastefy.app/ZZF3FkbU/raw")
+    CreateFeatureBtn(TabFrames[6], "Độ Xe", "https://pastefy.app/9IQvn9SW/raw")
     CreateFeatureBtn(TabFrames[6], "Cánh Tay Hiệu Ứng", "https://pastefy.app/0otRDxfv/raw")
     CreateFeatureBtn(TabFrames[6], "Cơ Thể Bay Màu", "https://pastefy.app/W3mfiHWB/raw")
     CreateFeatureBtn(TabFrames[6], "Hiệu Ứng Khi Chết", "https://pastefy.app/IcWEjmuu/raw")
