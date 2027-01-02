@@ -1163,7 +1163,7 @@ local function LoadMainHub(remainingSeconds)
     -- TAB 6: BÁ KHÍ
     CreateSection(TabFrames[6], "Hiệu Ứng & Kỹ Năng")
     CreateFeatureBtn(TabFrames[6], "Xe Bay Màu", "https://pastefy.app/US3FPndK/raw")
-    CreateFeatureBtn(TabFrames[6], "Độ Xe", "https://pastefy.app/9IQvn9SW/raw")
+    CreateFeatureBtn(TabFrames[6], "Độ Xe", "https://pastefy.app/Ib0pcfQt/raw")
     CreateFeatureBtn(TabFrames[6], "Cánh Tay Hiệu Ứng", "https://pastefy.app/0otRDxfv/raw")
     CreateFeatureBtn(TabFrames[6], "Cơ Thể Bay Màu", "https://pastefy.app/W3mfiHWB/raw")
     CreateFeatureBtn(TabFrames[6], "Hiệu Ứng Khi Chết", "https://pastefy.app/IcWEjmuu/raw")
