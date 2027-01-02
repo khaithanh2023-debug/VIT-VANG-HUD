@@ -22,12 +22,38 @@ local GET_KEY_LINK = "https://share.gemini.google/3nfRNYEN49KB"
 local KEY_DATA_FILE = "VitVangHub_KeySession.json"
 local KEY_DURATION_SECONDS = 24 * 60 * 60 -- 24 giờ
 
--- CẤU HÌNH ẢNH NỀN / BANNER & TUYẾT RƠI
+-- ═══════════════════════════════════════
+-- VITVANG HUB - PREMIUM WINTER THEME
+-- ═══════════════════════════════════════
+
+-- HÌNH NỀN / BANNER
 local HUB_BG_FILE = "VitVangHub/bg.png"
 local HUB_BG_FALLBACK = "rbxassetid://6073628839"
 local HUB_BANNER_FALLBACK = "rbxassetid://6073628839"
+
+-- TUYẾT RƠI
 local SNOW_TEXTURE = "rbxassetid://11457536156"
-local SNOW_COUNT = 38
+local SNOW_COUNT = 85
+
+-- HIỆU ỨNG TUYẾT
+local SNOW_MIN_SIZE = 3
+local SNOW_MAX_SIZE = 9
+local SNOW_MIN_SPEED = 25
+local SNOW_MAX_SPEED = 65
+local SNOW_TRANSPARENCY = 0.15
+
+-- MÀU GIAO DIỆN
+local HUB_BACKGROUND = Color3.fromRGB(8, 12, 25)
+local HUB_PRIMARY = Color3.fromRGB(0, 180, 255)
+local HUB_SECONDARY = Color3.fromRGB(130, 80, 255)
+local HUB_TEXT = Color3.fromRGB(245, 250, 255)
+local HUB_ACCENT = Color3.fromRGB(0, 230, 255)
+
+-- HIỆU ỨNG
+local ENABLE_SNOW = true
+local ENABLE_GLOW = true
+local ENABLE_SNOW_BLUR = true
+local ENABLE_BACKGROUND_ANIMATION = true
 
 local ACTIVE_KEYS = {
     ["THEANH-9K4M-2X7P-8Q1L"] = true,
@@ -166,22 +192,22 @@ local function ResolveImageAsset(filePath, fallbackAsset)
 end
 
 local function ApplyGlassStyle(frame, bgTransparency, topColor, bottomColor)
-    frame.BackgroundTransparency = bgTransparency or 0.38
+    frame.BackgroundTransparency = bgTransparency or 0.32
     local grad = Instance.new("UIGradient", frame)
     grad.Rotation = 90
     grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, topColor or Color3.fromRGB(28, 30, 42)),
-        ColorSequenceKeypoint.new(1, bottomColor or Color3.fromRGB(10, 11, 18))
+        ColorSequenceKeypoint.new(0, topColor or HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.14)),
+        ColorSequenceKeypoint.new(1, bottomColor or HUB_BACKGROUND)
     })
     grad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.05),
-        NumberSequenceKeypoint.new(1, 0.25)
+        NumberSequenceKeypoint.new(0, 0.04),
+        NumberSequenceKeypoint.new(1, 0.22)
     })
     return grad
 end
 
 -- Bọc nền + tuyết rơi trong Frame ClipsDescendants + UICorner để không lòi góc
-local function AttachSnowBackground(parentFrame, imageAsset, imageTransparency, cornerRadius, snowCount)
+local function AttachWinterBackground(parentFrame, imageAsset, imageTransparency, cornerRadius, snowCount)
     local radius = cornerRadius or 16
     local count = snowCount or SNOW_COUNT
 
@@ -210,11 +236,37 @@ local function AttachSnowBackground(parentFrame, imageAsset, imageTransparency, 
 
     local overlay = Instance.new("UIGradient", bgImg)
     overlay.Rotation = 90
+    overlay.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, HUB_PRIMARY:Lerp(Color3.new(1, 1, 1), 0.15)),
+        ColorSequenceKeypoint.new(0.55, HUB_BACKGROUND),
+        ColorSequenceKeypoint.new(1, HUB_SECONDARY:Lerp(HUB_BACKGROUND, 0.75))
+    })
     overlay.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.15),
         NumberSequenceKeypoint.new(0.55, 0.55),
         NumberSequenceKeypoint.new(1, 0.92)
     })
+
+    if ENABLE_BACKGROUND_ANIMATION then
+        task.spawn(function()
+            local dir = 1
+            while bgImg.Parent and parentFrame.Parent do
+                local targetSize = dir == 1 and UDim2.new(1.08, 0, 1.08, 0) or UDim2.new(1, 0, 1, 0)
+                local targetPos = dir == 1 and UDim2.new(-0.04, 0, -0.04, 0) or UDim2.new(0, 0, 0, 0)
+                local tw = TweenService:Create(bgImg, TweenInfo.new(7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+                    Size = targetSize,
+                    Position = targetPos
+                })
+                tw:Play()
+                tw.Completed:Wait()
+                dir = -dir
+            end
+        end)
+    end
+
+    if not ENABLE_SNOW then
+        return bgImg, nil
+    end
 
     local snowLayer = Instance.new("Frame")
     snowLayer.Name = "SnowLayer"
@@ -228,31 +280,45 @@ local function AttachSnowBackground(parentFrame, imageAsset, imageTransparency, 
 
     local rng = Random.new()
     local flakes = {}
+    local minSize = math.max(1, SNOW_MIN_SIZE)
+    local maxSize = math.max(minSize, SNOW_MAX_SIZE)
+    local minSpeed = math.max(5, SNOW_MIN_SPEED)
+    local maxSpeed = math.max(minSpeed, SNOW_MAX_SPEED)
 
     for i = 1, count do
-        local size = rng:NextInteger(4, 11)
-        local isFar = size <= 6
+        local size = rng:NextInteger(minSize, maxSize)
+        local ratio = (maxSize == minSize) and 0.5 or ((size - minSize) / (maxSize - minSize))
+        local isFar = ratio < 0.45
+        local speedPx = minSpeed + ratio * (maxSpeed - minSpeed) * rng:NextNumber(0.8, 1.2)
+        local baseTrans = math.clamp(SNOW_TRANSPARENCY + (isFar and 0.25 or 0), 0, 0.92)
 
         local flake = Instance.new("ImageLabel")
         flake.Name = "SnowFlake"
         flake.Parent = snowLayer
         flake.Size = UDim2.new(0, size, 0, size)
-        flake.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        flake.BackgroundColor3 = HUB_TEXT
         flake.BackgroundTransparency = 1
         flake.Image = SNOW_TEXTURE
-        flake.ImageColor3 = isFar and Color3.fromRGB(215, 235, 255) or Color3.fromRGB(255, 255, 255)
-        flake.ImageTransparency = isFar and rng:NextNumber(0.45, 0.72) or rng:NextNumber(0.12, 0.38)
+        flake.ImageColor3 = isFar and HUB_ACCENT:Lerp(HUB_TEXT, 0.72) or HUB_TEXT
+        flake.ImageTransparency = math.clamp(baseTrans + rng:NextNumber(-0.08, 0.14), 0, 0.95)
         flake.BorderSizePixel = 0
         flake.ZIndex = 2
 
         local corner = Instance.new("UICorner", flake)
         corner.CornerRadius = UDim.new(1, 0)
 
+        if ENABLE_SNOW_BLUR and isFar then
+            local blurStroke = Instance.new("UIStroke", flake)
+            blurStroke.Color = HUB_TEXT
+            blurStroke.Thickness = 0.8
+            blurStroke.Transparency = 0.75
+        end
+
         table.insert(flakes, {
             obj = flake,
             x = rng:NextNumber(-0.08, 1.05),
             y = rng:NextNumber(-0.2, 1.0),
-            speedY = isFar and rng:NextNumber(0.045, 0.095) or rng:NextNumber(0.10, 0.22),
+            speedPx = speedPx,
             driftX = rng:NextNumber(-0.03, 0.05),
             swayAmp = rng:NextNumber(0.008, 0.025),
             swayFreq = rng:NextNumber(1.2, 2.8),
@@ -270,9 +336,10 @@ local function AttachSnowBackground(parentFrame, imageAsset, imageTransparency, 
         end
         if not parentFrame.Visible then return end
 
+        local height = math.max(120, parentFrame.AbsoluteSize.Y)
         local t = os.clock()
         for _, f in ipairs(flakes) do
-            f.y = f.y + f.speedY * dt
+            f.y = f.y + (f.speedPx / height) * dt
             f.x = f.x + f.driftX * dt
             f.rot = (f.rot + f.rotSpeed * dt) % 360
 
@@ -382,7 +449,7 @@ local function LoadMainHub(remainingSeconds)
                         local hrp = p.Character.HumanoidRootPart
                         hrp.Size = Vector3.new(currentSize, currentSize, currentSize)
                         hrp.Transparency = 0.7
-                        hrp.Color = Color3.fromRGB(0, 230, 255)
+                        hrp.Color = HUB_ACCENT
                         hrp.CanCollide = false
                     end
                 end
@@ -439,18 +506,18 @@ local function LoadMainHub(remainingSeconds)
     local hubBgAsset = ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK)
 
     local ColorList = {
-        Color3.fromRGB(255, 204, 0),
-        Color3.fromRGB(255, 100, 0),
-        Color3.fromRGB(255, 0, 128),
-        Color3.fromRGB(0, 230, 255),
-        Color3.fromRGB(0, 255, 128)
+        HUB_PRIMARY,
+        HUB_ACCENT,
+        HUB_SECONDARY,
+        Color3.fromRGB(90, 210, 255),
+        Color3.fromRGB(185, 130, 255)
     }
 
     -- NÚT BẤM MỞ/ẨN MENU
     local LogoBtn = Instance.new("TextButton")
     LogoBtn.Name = "LogoButton"
     LogoBtn.Parent = VitVangGui
-    LogoBtn.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
+    LogoBtn.BackgroundColor3 = HUB_BACKGROUND
     LogoBtn.BackgroundTransparency = 0.32
     LogoBtn.Position = UDim2.new(0.05, 0, 0.2, 0)
     LogoBtn.Size = UDim2.new(0, 136, 0, 46)
@@ -462,7 +529,7 @@ local function LoadMainHub(remainingSeconds)
     Instance.new("UICorner", LogoBtn).CornerRadius = UDim.new(0, 13)
     local LogoStroke = Instance.new("UIStroke", LogoBtn)
     LogoStroke.Color = ColorList[1]
-    LogoStroke.Thickness = 2.4
+    LogoStroke.Thickness = ENABLE_GLOW and 2.5 or 1.4
     LogoStroke.Transparency = 0.08
     LogoStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -471,11 +538,11 @@ local function LoadMainHub(remainingSeconds)
     LogoAvatar.Parent = LogoBtn
     LogoAvatar.Size = UDim2.new(0, 30, 0, 30)
     LogoAvatar.Position = UDim2.new(0, 8, 0.5, -15)
-    LogoAvatar.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    LogoAvatar.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.15)
     LogoAvatar.BorderSizePixel = 0
     Instance.new("UICorner", LogoAvatar).CornerRadius = UDim.new(1, 0)
     local AvatarStroke = Instance.new("UIStroke", LogoAvatar)
-    AvatarStroke.Color = Color3.fromRGB(255, 204, 0)
+    AvatarStroke.Color = HUB_ACCENT
     AvatarStroke.Thickness = 1.5
 
     pcall(function()
@@ -493,7 +560,7 @@ local function LoadMainHub(remainingSeconds)
     LogoLabel.Position = UDim2.new(0, 44, 0, 0)
     LogoLabel.BackgroundTransparency = 1
     LogoLabel.Text = "ViT VANG"
-    LogoLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    LogoLabel.TextColor3 = HUB_TEXT
     LogoLabel.Font = Enum.Font.GothamBold
     LogoLabel.TextSize = 13
     LogoLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -502,7 +569,7 @@ local function LoadMainHub(remainingSeconds)
     local MiniPopup = Instance.new("Frame")
     MiniPopup.Name = "MiniPopup"
     MiniPopup.Parent = VitVangGui
-    MiniPopup.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
+    MiniPopup.BackgroundColor3 = HUB_BACKGROUND
     MiniPopup.Position = UDim2.new(0.5, -110, 0.12, 0)
     MiniPopup.Size = UDim2.new(0, 224, 0, 40)
     MiniPopup.Visible = false
@@ -512,7 +579,7 @@ local function LoadMainHub(remainingSeconds)
     Instance.new("UICorner", MiniPopup).CornerRadius = UDim.new(0, 11)
 
     local MiniStroke = Instance.new("UIStroke", MiniPopup)
-    MiniStroke.Thickness = 2.2
+    MiniStroke.Thickness = ENABLE_GLOW and 2.2 or 1.2
     MiniStroke.Color = ColorList[1]
     MiniStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -521,8 +588,8 @@ local function LoadMainHub(remainingSeconds)
     MiniTitle.Size = UDim2.new(1, -42, 1, 0)
     MiniTitle.Position = UDim2.new(0, 10, 0, 0)
     MiniTitle.BackgroundTransparency = 1
-    MiniTitle.Text = "🐥 VỊT VÀNG HUB"
-    MiniTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    MiniTitle.Text = "❄️ VỊT VÀNG HUB"
+    MiniTitle.TextColor3 = HUB_TEXT
     MiniTitle.Font = Enum.Font.GothamBold
     MiniTitle.TextSize = 12
     MiniTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -531,15 +598,15 @@ local function LoadMainHub(remainingSeconds)
     RestorePopupBtn.Parent = MiniPopup
     RestorePopupBtn.Size = UDim2.new(0, 26, 0, 26)
     RestorePopupBtn.Position = UDim2.new(1, -33, 0.5, -13)
-    RestorePopupBtn.BackgroundColor3 = Color3.fromRGB(32, 36, 52)
+    RestorePopupBtn.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.2)
     RestorePopupBtn.BackgroundTransparency = 0.25
     RestorePopupBtn.Text = "⤢"
-    RestorePopupBtn.TextColor3 = Color3.fromRGB(255, 204, 0)
+    RestorePopupBtn.TextColor3 = HUB_ACCENT
     RestorePopupBtn.Font = Enum.Font.GothamBold
     RestorePopupBtn.TextSize = 13
     Instance.new("UICorner", RestorePopupBtn).CornerRadius = UDim.new(0, 7)
     local RestoreStroke = Instance.new("UIStroke", RestorePopupBtn)
-    RestoreStroke.Color = Color3.fromRGB(255, 204, 0)
+    RestoreStroke.Color = HUB_ACCENT
     RestoreStroke.Transparency = 0.45
     RestoreStroke.Thickness = 1
 
@@ -547,16 +614,16 @@ local function LoadMainHub(remainingSeconds)
     local MainFrame = Instance.new("Frame")
     MainFrame.Name = "MainFrame"
     MainFrame.Parent = VitVangGui
-    MainFrame.BackgroundColor3 = Color3.fromRGB(14, 16, 26)
+    MainFrame.BackgroundColor3 = HUB_BACKGROUND
     MainFrame.Position = UDim2.new(0.5, -300, 0.5, -200)
     MainFrame.Size = UDim2.new(0, 600, 0, 400)
     MainFrame.ClipsDescendants = true
     MainFrame.Active = true
     MakeSmoothDraggable(MainFrame)
-    ApplyGlassStyle(MainFrame, 0.32, Color3.fromRGB(35, 38, 56), Color3.fromRGB(10, 11, 18))
+    ApplyGlassStyle(MainFrame, 0.30, HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.16), HUB_BACKGROUND:Lerp(HUB_SECONDARY, 0.10))
     Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 16)
 
-    AttachSnowBackground(MainFrame, hubBgAsset, 0.72, 16, SNOW_COUNT)
+    AttachWinterBackground(MainFrame, hubBgAsset, 0.70, 16, SNOW_COUNT)
 
     local function ResetMenuPosition()
         local size = MainFrame.Size
@@ -564,32 +631,34 @@ local function LoadMainHub(remainingSeconds)
     end
 
     local MainStroke = Instance.new("UIStroke", MainFrame)
-    MainStroke.Thickness = 2.6
+    MainStroke.Thickness = ENABLE_GLOW and 2.7 or 1.4
     MainStroke.Color = ColorList[1]
     MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     pcall(function() MainStroke.ZIndex = 10 end)
 
-    task.spawn(function()
-        while VitVangGui.Parent do
-            for _, color in ipairs(ColorList) do
-                if not VitVangGui.Parent then break end
-                local tweenMenu = TweenService:Create(MainStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
-                local tweenBtn = TweenService:Create(LogoStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
-                local tweenMini = TweenService:Create(MiniStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
-                local tweenAvatar = TweenService:Create(AvatarStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
-                tweenMenu:Play()
-                tweenBtn:Play()
-                tweenMini:Play()
-                tweenAvatar:Play()
-                tweenMenu.Completed:Wait()
+    if ENABLE_GLOW then
+        task.spawn(function()
+            while VitVangGui.Parent do
+                for _, color in ipairs(ColorList) do
+                    if not VitVangGui.Parent then break end
+                    local tweenMenu = TweenService:Create(MainStroke, TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                    local tweenBtn = TweenService:Create(LogoStroke, TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                    local tweenMini = TweenService:Create(MiniStroke, TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                    local tweenAvatar = TweenService:Create(AvatarStroke, TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = color})
+                    tweenMenu:Play()
+                    tweenBtn:Play()
+                    tweenMini:Play()
+                    tweenAvatar:Play()
+                    tweenMenu.Completed:Wait()
+                end
             end
-        end
-    end)
+        end)
+    end
 
     -- TOP BAR BO GÓC KHỚP MAINFRAME
     local TopBar = Instance.new("Frame", MainFrame)
     TopBar.Size = UDim2.new(1, 0, 0, 50)
-    TopBar.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+    TopBar.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.12)
     TopBar.BackgroundTransparency = 0.35
     TopBar.BorderSizePixel = 0
     TopBar.ClipsDescendants = true
@@ -599,7 +668,7 @@ local function LoadMainHub(remainingSeconds)
     local TopBottomFill = Instance.new("Frame", TopBar)
     TopBottomFill.Size = UDim2.new(1, 0, 0, 16)
     TopBottomFill.Position = UDim2.new(0, 0, 1, -16)
-    TopBottomFill.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+    TopBottomFill.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.12)
     TopBottomFill.BackgroundTransparency = 0.35
     TopBottomFill.BorderSizePixel = 0
     TopBottomFill.ZIndex = 2
@@ -607,26 +676,32 @@ local function LoadMainHub(remainingSeconds)
     local TopDivider = Instance.new("Frame", TopBar)
     TopDivider.Size = UDim2.new(1, -20, 0, 1)
     TopDivider.Position = UDim2.new(0, 10, 1, -1)
-    TopDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    TopDivider.BackgroundTransparency = 0.82
+    TopDivider.BackgroundColor3 = HUB_ACCENT
+    TopDivider.BackgroundTransparency = 0.68
     TopDivider.BorderSizePixel = 0
     TopDivider.ZIndex = 4
 
     local AvatarImg = Instance.new("ImageLabel", TopBar)
     AvatarImg.Size = UDim2.new(0, 34, 0, 34)
     AvatarImg.Position = UDim2.new(0, 10, 0, 8)
-    AvatarImg.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    AvatarImg.BackgroundColor3 = HUB_BACKGROUND
     AvatarImg.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
     AvatarImg.ZIndex = 4
     Instance.new("UICorner", AvatarImg).CornerRadius = UDim.new(1, 0)
     local TopAvatarStroke = Instance.new("UIStroke", AvatarImg)
-    TopAvatarStroke.Color = Color3.fromRGB(255, 204, 0)
+    TopAvatarStroke.Color = HUB_ACCENT
     TopAvatarStroke.Thickness = 1.4
 
+    local accentHex = string.format("#%02X%02X%02X",
+        math.floor(HUB_ACCENT.R * 255),
+        math.floor(HUB_ACCENT.G * 255),
+        math.floor(HUB_ACCENT.B * 255)
+    )
+
     local TopTitle = Instance.new("TextLabel", TopBar)
-    TopTitle.Text = "VỊT VÀNG <font color=\"#FFCC00\">HUB</font>"
+    TopTitle.Text = "VỊT VÀNG <font color=\"" .. accentHex .. "\">HUB</font>"
     TopTitle.RichText = true
-    TopTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TopTitle.TextColor3 = HUB_TEXT
     TopTitle.TextSize = 14
     TopTitle.Font = Enum.Font.GothamBold
     TopTitle.Position = UDim2.new(0, 52, 0, 0)
@@ -639,19 +714,19 @@ local function LoadMainHub(remainingSeconds)
     TopSearchBox.Size = UDim2.new(0, 180, 0, 30)
     TopSearchBox.Position = UDim2.new(0, 175, 0, 10)
     TopSearchBox.PlaceholderText = "🔍 Tìm nhanh..."
-    TopSearchBox.PlaceholderColor3 = Color3.fromRGB(165, 170, 190)
+    TopSearchBox.PlaceholderColor3 = HUB_TEXT:Lerp(HUB_PRIMARY, 0.35)
     TopSearchBox.Text = ""
-    TopSearchBox.BackgroundColor3 = Color3.fromRGB(14, 16, 26)
+    TopSearchBox.BackgroundColor3 = HUB_BACKGROUND
     TopSearchBox.BackgroundTransparency = 0.45
-    TopSearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TopSearchBox.TextColor3 = HUB_TEXT
     TopSearchBox.Font = Enum.Font.Gotham
     TopSearchBox.TextSize = 11
     TopSearchBox.ZIndex = 4
     Instance.new("UICorner", TopSearchBox).CornerRadius = UDim.new(0, 9)
 
     local SearchStroke = Instance.new("UIStroke", TopSearchBox)
-    SearchStroke.Color = Color3.fromRGB(255, 204, 0)
-    SearchStroke.Transparency = 0.55
+    SearchStroke.Color = HUB_ACCENT
+    SearchStroke.Transparency = 0.50
     SearchStroke.Thickness = 1.2
 
     local BtnHolder = Instance.new("Frame", TopBar)
@@ -673,21 +748,21 @@ local function LoadMainHub(remainingSeconds)
         btn.BackgroundColor3 = color
         btn.BackgroundTransparency = isDanger and 0.25 or 0.42
         btn.Text = text
-        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.TextColor3 = HUB_TEXT
         btn.Font = Enum.Font.GothamBold
         btn.TextSize = 12
         btn.ZIndex = 5
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
         local bStroke = Instance.new("UIStroke", btn)
-        bStroke.Color = isDanger and Color3.fromRGB(255, 95, 110) or Color3.fromRGB(160, 175, 210)
-        bStroke.Transparency = 0.5
+        bStroke.Color = isDanger and Color3.fromRGB(255, 95, 110) or HUB_PRIMARY
+        bStroke.Transparency = 0.45
         bStroke.Thickness = 1
         return btn
     end
 
-    local ResetPosBtn = CreateHeaderBtn("ResetPosBtn", "🔄", Color3.fromRGB(30, 34, 48), false)
-    local MinBtn = CreateHeaderBtn("MinBtn", "─", Color3.fromRGB(30, 34, 48), false)
-    local MaxBtn = CreateHeaderBtn("MaxBtn", "🗖", Color3.fromRGB(30, 34, 48), false)
+    local ResetPosBtn = CreateHeaderBtn("ResetPosBtn", "🔄", HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.18), false)
+    local MinBtn = CreateHeaderBtn("MinBtn", "─", HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.18), false)
+    local MaxBtn = CreateHeaderBtn("MaxBtn", "🗖", HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.18), false)
     local CloseBtn = CreateHeaderBtn("CloseBtn", "✕", Color3.fromRGB(220, 60, 70), true)
 
     local defaultSize = UDim2.new(0, 600, 0, 400)
@@ -763,17 +838,17 @@ local function LoadMainHub(remainingSeconds)
     local function CreateSection(parentFrame, sectionTitle)
         local sectionLabel = Instance.new("TextLabel", parentFrame)
         sectionLabel.Size = UDim2.new(1, -6, 0, 28)
-        sectionLabel.BackgroundColor3 = Color3.fromRGB(28, 30, 44)
-        sectionLabel.BackgroundTransparency = 0.45
+        sectionLabel.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_SECONDARY, 0.22)
+        sectionLabel.BackgroundTransparency = 0.42
         sectionLabel.Text = "   📌 " .. string.upper(sectionTitle)
-        sectionLabel.TextColor3 = Color3.fromRGB(255, 204, 0)
+        sectionLabel.TextColor3 = HUB_ACCENT
         sectionLabel.Font = Enum.Font.GothamBold
         sectionLabel.TextSize = 10
         sectionLabel.TextXAlignment = Enum.TextXAlignment.Left
         Instance.new("UICorner", sectionLabel).CornerRadius = UDim.new(0, 7)
         local sStroke = Instance.new("UIStroke", sectionLabel)
-        sStroke.Color = Color3.fromRGB(255, 204, 0)
-        sStroke.Transparency = 0.65
+        sStroke.Color = HUB_PRIMARY
+        sStroke.Transparency = 0.58
         sStroke.Thickness = 1
         return sectionLabel
     end
@@ -781,27 +856,27 @@ local function LoadMainHub(remainingSeconds)
     local function CreateFeatureBtn(parentFrame, btnText, scriptUrl)
         local btn = Instance.new("TextButton", parentFrame)
         btn.Size = UDim2.new(1, -6, 0, 34)
-        btn.BackgroundColor3 = Color3.fromRGB(20, 23, 34)
-        btn.BackgroundTransparency = 0.48
+        btn.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.10)
+        btn.BackgroundTransparency = 0.46
         btn.Text = "  " .. btnText
-        btn.TextColor3 = Color3.fromRGB(238, 240, 250)
+        btn.TextColor3 = HUB_TEXT
         btn.Font = Enum.Font.GothamMedium
         btn.TextSize = 11
         btn.TextXAlignment = Enum.TextXAlignment.Left
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
 
         local stroke = Instance.new("UIStroke", btn)
-        stroke.Color = Color3.fromRGB(140, 155, 195)
-        stroke.Transparency = 0.62
+        stroke.Color = HUB_PRIMARY
+        stroke.Transparency = 0.60
         stroke.Thickness = 1.15
 
         btn.MouseEnter:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundTransparency = 0.25, BackgroundColor3 = Color3.fromRGB(36, 40, 58)}):Play()
-            TweenService:Create(stroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(255, 204, 0), Transparency = 0.08}):Play()
+            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundTransparency = 0.22, BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_SECONDARY, 0.25)}):Play()
+            TweenService:Create(stroke, TweenInfo.new(0.18), {Color = HUB_ACCENT, Transparency = 0.08}):Play()
         end)
         btn.MouseLeave:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundTransparency = 0.48, BackgroundColor3 = Color3.fromRGB(20, 23, 34)}):Play()
-            TweenService:Create(stroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(140, 155, 195), Transparency = 0.62}):Play()
+            TweenService:Create(btn, TweenInfo.new(0.18), {BackgroundTransparency = 0.46, BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.10)}):Play()
+            TweenService:Create(stroke, TweenInfo.new(0.18), {Color = HUB_PRIMARY, Transparency = 0.60}):Play()
         end)
 
         btn.MouseButton1Click:Connect(function()
@@ -817,13 +892,13 @@ local function LoadMainHub(remainingSeconds)
     local function CreateInputBox(parentFrame, placeholderText, defaultVal, callback)
         local container = Instance.new("Frame", parentFrame)
         container.Size = UDim2.new(1, -6, 0, 34)
-        container.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
+        container.BackgroundColor3 = HUB_BACKGROUND
         container.BackgroundTransparency = 0.48
         Instance.new("UICorner", container).CornerRadius = UDim.new(0, 9)
 
         local stroke = Instance.new("UIStroke", container)
-        stroke.Color = Color3.fromRGB(0, 230, 255)
-        stroke.Transparency = 0.58
+        stroke.Color = HUB_ACCENT
+        stroke.Transparency = 0.55
         stroke.Thickness = 1.15
 
         local box = Instance.new("TextBox", container)
@@ -832,7 +907,7 @@ local function LoadMainHub(remainingSeconds)
         box.BackgroundTransparency = 1
         box.PlaceholderText = placeholderText
         box.Text = tostring(defaultVal or "")
-        box.TextColor3 = Color3.fromRGB(255, 204, 0)
+        box.TextColor3 = HUB_ACCENT
         box.Font = Enum.Font.GothamMedium
         box.TextSize = 11
 
@@ -847,27 +922,27 @@ local function LoadMainHub(remainingSeconds)
         local state = defaultState or false
         local btn = Instance.new("TextButton", parentFrame)
         btn.Size = UDim2.new(1, -6, 0, 34)
-        btn.BackgroundColor3 = state and Color3.fromRGB(24, 68, 48) or Color3.fromRGB(20, 23, 34)
-        btn.BackgroundTransparency = state and 0.32 or 0.48
+        btn.BackgroundColor3 = state and Color3.fromRGB(16, 72, 92) or (HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.10))
+        btn.BackgroundTransparency = state and 0.28 or 0.46
         btn.Text = (state and " 🟢 " or " 🔴 ") .. btnText
-        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.TextColor3 = HUB_TEXT
         btn.Font = Enum.Font.GothamMedium
         btn.TextSize = 11
         btn.TextXAlignment = Enum.TextXAlignment.Left
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
 
         local stroke = Instance.new("UIStroke", btn)
-        stroke.Color = state and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(140, 155, 195)
-        stroke.Transparency = state and 0.15 or 0.62
+        stroke.Color = state and HUB_ACCENT or HUB_PRIMARY
+        stroke.Transparency = state and 0.12 or 0.60
         stroke.Thickness = 1.2
 
         btn.MouseButton1Click:Connect(function()
             state = not state
-            btn.BackgroundColor3 = state and Color3.fromRGB(24, 68, 48) or Color3.fromRGB(20, 23, 34)
-            btn.BackgroundTransparency = state and 0.32 or 0.48
+            btn.BackgroundColor3 = state and Color3.fromRGB(16, 72, 92) or (HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.10))
+            btn.BackgroundTransparency = state and 0.28 or 0.46
             btn.Text = (state and " 🟢 " or " 🔴 ") .. btnText
-            stroke.Color = state and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(140, 155, 195)
-            stroke.Transparency = state and 0.15 or 0.62
+            stroke.Color = state and HUB_ACCENT or HUB_PRIMARY
+            stroke.Transparency = state and 0.12 or 0.60
             callback(state)
         end)
         return btn
@@ -877,17 +952,17 @@ local function LoadMainHub(remainingSeconds)
     for i, name in ipairs(TabNames) do
         local tabBtn = Instance.new("TextButton", TabHolder)
         tabBtn.Size = UDim2.new(1, 0, 0, 36)
-        tabBtn.BackgroundColor3 = (i == 1) and Color3.fromRGB(255, 204, 0) or Color3.fromRGB(22, 25, 38)
+        tabBtn.BackgroundColor3 = (i == 1) and HUB_PRIMARY or (HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.14))
         tabBtn.BackgroundTransparency = (i == 1) and 0.12 or 0.48
         tabBtn.Text = name
-        tabBtn.TextColor3 = (i == 1) and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(205, 212, 230)
+        tabBtn.TextColor3 = (i == 1) and HUB_BACKGROUND or HUB_TEXT
         tabBtn.Font = Enum.Font.GothamBold
         tabBtn.TextSize = 11
         Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 9)
 
         local tStroke = Instance.new("UIStroke", tabBtn)
-        tStroke.Color = (i == 1) and Color3.fromRGB(255, 230, 110) or Color3.fromRGB(120, 135, 175)
-        tStroke.Transparency = (i == 1) and 0.1 or 0.65
+        tStroke.Color = (i == 1) and HUB_ACCENT or HUB_SECONDARY
+        tStroke.Transparency = (i == 1) and 0.1 or 0.62
         tStroke.Thickness = 1.2
 
         TabButtons[i] = tabBtn
@@ -907,11 +982,11 @@ local function LoadMainHub(remainingSeconds)
             for j, frame in ipairs(TabFrames) do
                 local active = (j == i)
                 frame.Visible = active
-                TabButtons[j].BackgroundColor3 = active and Color3.fromRGB(255, 204, 0) or Color3.fromRGB(22, 25, 38)
+                TabButtons[j].BackgroundColor3 = active and HUB_PRIMARY or (HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.14))
                 TabButtons[j].BackgroundTransparency = active and 0.12 or 0.48
-                TabButtons[j].TextColor3 = active and Color3.fromRGB(15, 15, 20) or Color3.fromRGB(205, 212, 230)
-                TabStrokes[j].Color = active and Color3.fromRGB(255, 230, 110) or Color3.fromRGB(120, 135, 175)
-                TabStrokes[j].Transparency = active and 0.1 or 0.65
+                TabButtons[j].TextColor3 = active and HUB_BACKGROUND or HUB_TEXT
+                TabStrokes[j].Color = active and HUB_ACCENT or HUB_SECONDARY
+                TabStrokes[j].Transparency = active and 0.1 or 0.62
             end
         end)
     end
@@ -932,12 +1007,12 @@ local function LoadMainHub(remainingSeconds)
     -- TAB 1: TRANG CHỦ
     local BannerCard = Instance.new("Frame", TabFrames[1])
     BannerCard.Size = UDim2.new(1, -6, 0, 118)
-    BannerCard.BackgroundColor3 = Color3.fromRGB(20, 23, 36)
+    BannerCard.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_PRIMARY, 0.16)
     BannerCard.ClipsDescendants = true
     Instance.new("UICorner", BannerCard).CornerRadius = UDim.new(0, 12)
     local BannerStroke = Instance.new("UIStroke", BannerCard)
-    BannerStroke.Color = Color3.fromRGB(255, 204, 0)
-    BannerStroke.Transparency = 0.35
+    BannerStroke.Color = HUB_ACCENT
+    BannerStroke.Transparency = 0.32
     BannerStroke.Thickness = 1.4
 
     local BannerImg = Instance.new("ImageLabel", BannerCard)
@@ -950,6 +1025,10 @@ local function LoadMainHub(remainingSeconds)
 
     local BannerGrad = Instance.new("UIGradient", BannerImg)
     BannerGrad.Rotation = 90
+    BannerGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, HUB_PRIMARY),
+        ColorSequenceKeypoint.new(1, HUB_SECONDARY)
+    })
     BannerGrad.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.2),
         NumberSequenceKeypoint.new(1, 0.88)
@@ -959,8 +1038,8 @@ local function LoadMainHub(remainingSeconds)
     BannerText.Size = UDim2.new(1, -20, 1, -14)
     BannerText.Position = UDim2.new(0, 12, 0, 8)
     BannerText.BackgroundTransparency = 1
-    BannerText.Text = "🐥 VỊT VÀNG HUB\nXin chào, " .. LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")\nChúc mọi người chơi game vui vẻ!"
-    BannerText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    BannerText.Text = "❄️ VỊT VÀNG HUB - WINTER EDITION\nXin chào, " .. LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")\nChúc mọi người chơi game vui vẻ!"
+    BannerText.TextColor3 = HUB_TEXT
     BannerText.Font = Enum.Font.GothamBold
     BannerText.TextSize = 13
     BannerText.TextXAlignment = Enum.TextXAlignment.Left
@@ -1128,7 +1207,7 @@ else
     local KeyFrame = Instance.new("Frame")
     KeyFrame.Name = "KeyFrame"
     KeyFrame.Parent = KeyGui
-    KeyFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
+    KeyFrame.BackgroundColor3 = HUB_BACKGROUND
     KeyFrame.Position = UDim2.new(0.5, -175, 0.5, -110)
     KeyFrame.Size = UDim2.new(0, 350, 0, 220)
     KeyFrame.ClipsDescendants = true
@@ -1136,16 +1215,16 @@ else
     KeyFrame.Draggable = true
     ApplyGlassStyle(KeyFrame, 0.34)
     Instance.new("UICorner", KeyFrame).CornerRadius = UDim.new(0, 14)
-    AttachSnowBackground(KeyFrame, ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK), 0.78, 14, 22)
+    AttachWinterBackground(KeyFrame, ResolveImageAsset(HUB_BG_FILE, HUB_BG_FALLBACK), 0.78, 14, math.max(18, math.floor(SNOW_COUNT * 0.45)))
 
     local KeyStroke = Instance.new("UIStroke", KeyFrame)
-    KeyStroke.Thickness = 2.4
-    KeyStroke.Color = Color3.fromRGB(255, 204, 0)
+    KeyStroke.Thickness = ENABLE_GLOW and 2.4 or 1.3
+    KeyStroke.Color = HUB_ACCENT
     pcall(function() KeyStroke.ZIndex = 10 end)
 
     local KeyTitle = Instance.new("TextLabel", KeyFrame)
-    KeyTitle.Text = "🔑 VỊT VÀNG HUB - KEY SYSTEM"
-    KeyTitle.TextColor3 = Color3.fromRGB(255, 204, 0)
+    KeyTitle.Text = "🔑 VỊT VÀNG HUB - WINTER KEY"
+    KeyTitle.TextColor3 = HUB_ACCENT
     KeyTitle.Font = Enum.Font.GothamBold
     KeyTitle.TextSize = 13
     KeyTitle.Position = UDim2.new(0, 0, 0, 15)
@@ -1157,17 +1236,17 @@ else
     KeyInput.Size = UDim2.new(0.85, 0, 0, 38)
     KeyInput.Position = UDim2.new(0.075, 0, 0.28, 0)
     KeyInput.PlaceholderText = "Nhập Key"
-    KeyInput.PlaceholderColor3 = Color3.fromRGB(155, 162, 185)
+    KeyInput.PlaceholderColor3 = HUB_TEXT:Lerp(HUB_PRIMARY, 0.35)
     KeyInput.Text = ""
-    KeyInput.BackgroundColor3 = Color3.fromRGB(18, 20, 32)
+    KeyInput.BackgroundColor3 = HUB_BACKGROUND
     KeyInput.BackgroundTransparency = 0.45
-    KeyInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+    KeyInput.TextColor3 = HUB_TEXT
     KeyInput.Font = Enum.Font.GothamMedium
     KeyInput.TextSize = 12
     KeyInput.ZIndex = 4
     Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 9)
     local InputStroke = Instance.new("UIStroke", KeyInput)
-    InputStroke.Color = Color3.fromRGB(0, 230, 255)
+    InputStroke.Color = HUB_ACCENT
     InputStroke.Transparency = 0.45
     InputStroke.Thickness = 1.2
 
@@ -1180,7 +1259,7 @@ else
 
     local StatusLabel = Instance.new("TextLabel", KeyFrame)
     StatusLabel.Text = initialStatus
-    StatusLabel.TextColor3 = Color3.fromRGB(205, 212, 230)
+    StatusLabel.TextColor3 = HUB_TEXT
     StatusLabel.Font = Enum.Font.Gotham
     StatusLabel.TextSize = 10
     StatusLabel.Position = UDim2.new(0, 0, 0.48, 0)
@@ -1191,31 +1270,31 @@ else
     local SubmitBtn = Instance.new("TextButton", KeyFrame)
     SubmitBtn.Size = UDim2.new(0.4, 0, 0, 35)
     SubmitBtn.Position = UDim2.new(0.075, 0, 0.65, 0)
-    SubmitBtn.BackgroundColor3 = Color3.fromRGB(255, 204, 0)
+    SubmitBtn.BackgroundColor3 = HUB_PRIMARY
     SubmitBtn.BackgroundTransparency = 0.1
     SubmitBtn.Text = "Xác Nhận Key"
-    SubmitBtn.TextColor3 = Color3.fromRGB(15, 15, 20)
+    SubmitBtn.TextColor3 = HUB_BACKGROUND
     SubmitBtn.Font = Enum.Font.GothamBold
     SubmitBtn.TextSize = 11
     SubmitBtn.ZIndex = 4
     Instance.new("UICorner", SubmitBtn).CornerRadius = UDim.new(0, 9)
     local SubmitStroke = Instance.new("UIStroke", SubmitBtn)
-    SubmitStroke.Color = Color3.fromRGB(255, 235, 120)
+    SubmitStroke.Color = HUB_ACCENT
     SubmitStroke.Thickness = 1.2
 
     local GetKeyBtn = Instance.new("TextButton", KeyFrame)
     GetKeyBtn.Size = UDim2.new(0.4, 0, 0, 35)
     GetKeyBtn.Position = UDim2.new(0.525, 0, 0.65, 0)
-    GetKeyBtn.BackgroundColor3 = Color3.fromRGB(28, 32, 48)
+    GetKeyBtn.BackgroundColor3 = HUB_BACKGROUND:Lerp(HUB_SECONDARY, 0.22)
     GetKeyBtn.BackgroundTransparency = 0.35
     GetKeyBtn.Text = "Lấy Key (Copy Link)"
-    GetKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    GetKeyBtn.TextColor3 = HUB_TEXT
     GetKeyBtn.Font = Enum.Font.GothamBold
     GetKeyBtn.TextSize = 11
     GetKeyBtn.ZIndex = 4
     Instance.new("UICorner", GetKeyBtn).CornerRadius = UDim.new(0, 9)
     local GetKeyStroke = Instance.new("UIStroke", GetKeyBtn)
-    GetKeyStroke.Color = Color3.fromRGB(0, 230, 255)
+    GetKeyStroke.Color = HUB_ACCENT
     GetKeyStroke.Transparency = 0.45
     GetKeyStroke.Thickness = 1.2
 
